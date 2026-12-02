@@ -39,6 +39,7 @@ import {
 } from '@/components/ui/select';
 import PageManualDialog from '@/features/inventory/warehouse-manual/components/PageManualDialog';
 import DisposalLogManual from '@/features/inventory/warehouse-manual/components/DisposalLogManual';
+import { parseReturnStockKind, type ReturnStockKind } from './saReturnStockKind';
 
 type DisposalRow = {
   id: string;
@@ -55,6 +56,8 @@ type DisposalRow = {
   disposed_by_user: { full_name: string } | null;
   fulfillment_po: { po_number: string } | null;
   rebate: { rebate_number: string } | null;
+  /** Set when source_type = standard_account_return: which kind of stock return caused it. */
+  return_kind?: ReturnStockKind | null;
 };
 
 type LocationOption = {
@@ -111,7 +114,15 @@ type RawDisposalRow = {
   disposed_by_user: { full_name: string } | { full_name: string }[] | null;
   fulfillment_po: { po_number: string } | { po_number: string }[] | null;
   rebate: { rebate_number: string } | { rebate_number: string }[] | null;
+  standard_account_return: { return_type: string } | { return_type: string }[] | null;
 };
+
+/** Stock return disposals are written on inspect. The label depends on the request's return kind. */
+function standardAccountDisposalLabel(kind: ReturnStockKind | null | undefined): string {
+  if (kind === 'live_disposal') return 'Live inventory disposal';
+  if (kind === 'item_disposal') return 'Client return disposal';
+  return 'Stock return (damaged)';
+}
 
 function mapDisposalRow(raw: RawDisposalRow): DisposalRow {
   const variant = firstRelation(raw.variant);
@@ -133,6 +144,9 @@ function mapDisposalRow(raw: RawDisposalRow): DisposalRow {
       : null,
     disposed_by_user: firstRelation(raw.disposed_by_user),
     fulfillment_po: firstRelation(raw.fulfillment_po),
+    return_kind: raw.standard_account_return
+      ? parseReturnStockKind(firstRelation(raw.standard_account_return)?.return_type)
+      : null,
     rebate: firstRelation(raw.rebate),
   };
 }
@@ -205,7 +219,8 @@ export default function WarehouseDisposalsPage() {
           ),
           disposed_by_user:profiles!warehouse_inventory_disposals_disposed_by_fkey ( full_name ),
           fulfillment_po:purchase_orders!warehouse_inventory_disposals_fulfillment_po_id_fkey ( po_number ),
-          rebate:key_account_po_rebates!warehouse_inventory_disposals_rebate_id_fkey ( rebate_number )
+          rebate:key_account_po_rebates!warehouse_inventory_disposals_rebate_id_fkey ( rebate_number ),
+          standard_account_return:standard_account_stock_return_requests!warehouse_inventory_disposals_sa_stock_return_request_id_fkey ( return_type )
         `
         )
         .eq('company_id', user!.company_id!)
@@ -493,7 +508,9 @@ export default function WarehouseDisposalsPage() {
                       <TableCell className="text-right font-medium">{row.quantity}</TableCell>
                       <TableCell>
                         <Badge variant="secondary">
-                          {SOURCE_LABELS[row.source_type] ?? row.source_type}
+                          {row.source_type === 'standard_account_return'
+                            ? standardAccountDisposalLabel(row.return_kind)
+                            : (SOURCE_LABELS[row.source_type] ?? row.source_type)}
                         </Badge>
                       </TableCell>
                       <TableCell className="whitespace-nowrap">

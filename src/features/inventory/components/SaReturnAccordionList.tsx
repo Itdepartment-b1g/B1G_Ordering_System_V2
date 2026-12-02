@@ -22,6 +22,12 @@ import {
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { cn } from '@/lib/utils';
 import { getStandardAccountReturnEvidenceSignedUrl } from '../utils/uploadStandardAccountReturnEvidence';
+import {
+  isDisposalKind,
+  parseReturnStockKind,
+  returnStockKindLabel,
+  type ReturnStockKind,
+} from '../saReturnStockKind';
 
 export type SaReturnListStatus =
   | 'pending_approval'
@@ -46,8 +52,8 @@ export type SaReturnListItem = {
   } | null;
 };
 
-/** Create-dialog choice: sellable stock vs disposal stock. */
-export type SaReturnKind = 'my_inventory' | 'item_disposal';
+/** Create-dialog choice: Stock Return, client-return disposal, or live-inventory disposal. */
+export type SaReturnKind = ReturnStockKind;
 
 export type SaReturnListRow = {
   id: string;
@@ -75,11 +81,11 @@ export type SaReturnListRow = {
 export type SaReturnAccordionMode = 'client' | 'warehouse';
 
 export function saReturnKind(row: Pick<SaReturnListRow, 'return_type'>): SaReturnKind {
-  return row.return_type === 'item_disposal' ? 'item_disposal' : 'my_inventory';
+  return parseReturnStockKind(row.return_type);
 }
 
 export function saReturnKindLabel(kind: SaReturnKind): string {
-  return kind === 'item_disposal' ? 'For Disposal' : 'Stock Return';
+  return returnStockKindLabel(kind);
 }
 
 function formatDateTime(value: string | null | undefined) {
@@ -368,7 +374,7 @@ export function SaReturnExpandedPanel({
                   'whitespace-normal',
                   returnKind === 'my_inventory' &&
                     'border-emerald-200 bg-emerald-50 text-emerald-800',
-                  returnKind === 'item_disposal' &&
+                  isDisposalKind(returnKind) &&
                     'border-red-200 bg-red-50 text-red-800'
                 )}
               >
@@ -614,7 +620,7 @@ export function SaReturnAccordionList<T extends SaReturnListRow>({
                         'whitespace-normal text-left',
                         returnKind === 'my_inventory' &&
                           'border-emerald-200 bg-emerald-50 text-emerald-800',
-                        returnKind === 'item_disposal' &&
+                        isDisposalKind(returnKind) &&
                           'border-red-200 bg-red-50 text-red-800'
                       )}
                     >
