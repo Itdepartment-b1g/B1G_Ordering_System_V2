@@ -7,6 +7,7 @@ import { useAuth } from '@/features/auth';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useToast } from '@/hooks/use-toast';
 import { StandardAccountReturnToWarehouseDialog } from './components/StandardAccountReturnToWarehouseDialog';
+import { parseReturnStockKind, type ReturnStockKind } from './saReturnStockKind';
 import {
   SaReturnAccordionList,
   SaReturnExpandedPanel,
@@ -82,7 +83,7 @@ type SaReturnRow = {
   created_by: string | null;
   source_agent_id: string | null;
   approved_at: string | null;
-  return_type: 'my_inventory' | 'item_disposal';
+  return_type: ReturnStockKind;
   signature_url: string | null;
   signature_path: string | null;
   proof_image_url: string | null;
@@ -238,8 +239,7 @@ function mapRow(raw: Record<string, unknown>): SaReturnRow {
     created_by: (raw.created_by as string | null) ?? null,
     source_agent_id: (raw.source_agent_id as string | null) ?? null,
     approved_at: (raw.approved_at as string | null) ?? null,
-    return_type:
-      raw.return_type === 'item_disposal' ? 'item_disposal' : 'my_inventory',
+    return_type: parseReturnStockKind(raw.return_type),
     signature_url: (raw.signature_url as string | null) ?? null,
     signature_path: (raw.signature_path as string | null) ?? null,
     proof_image_url: (raw.proof_image_url as string | null) ?? null,
@@ -641,6 +641,11 @@ export default function StandardAccountReturnToWarehousePage() {
                 onPrintPdf={(row) => void handleExportPdf(row)}
                 onApprove={
                   isCompanyAdmin ? (row) => void handleApprove(row) : undefined
+                }
+                canCancelRow={(row) =>
+                  (row.status === 'pending_approval' || row.status === 'pending_receive') &&
+                  // Client-return disposal cancel restores stock to the wrong place; hidden until fixed.
+                  row.return_type !== 'item_disposal'
                 }
                 onCancel={(row) => setCancelTarget(row)}
               />

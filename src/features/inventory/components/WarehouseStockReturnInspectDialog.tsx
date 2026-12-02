@@ -43,6 +43,8 @@ type WarehouseStockReturnInspectDialogProps = {
   /** Notes submitted with the return request (read-only). */
   requestNotes?: string | null;
   items: InspectRequestItem[];
+  /** Live inventory disposal: good (restock) quantities are locked to 0. */
+  lockGoodQty?: boolean;
   onItemsChange: (items: InspectRequestItem[]) => void;
   mainLots: InspectMainLotOption[];
   loadingLots: boolean;
@@ -62,6 +64,7 @@ export function WarehouseStockReturnInspectDialog({
   fromLocationName,
   requestNotes,
   items,
+  lockGoodQty = false,
   onItemsChange,
   mainLots,
   loadingLots,
@@ -256,6 +259,7 @@ export function WarehouseStockReturnInspectDialog({
                                   max={maxRow}
                                   className="h-9 text-right"
                                   value={split.qty_good || ''}
+                                  disabled={lockGoodQty}
                                   onChange={(e) =>
                                     setSplitQty(
                                       item.request_item_id,
@@ -290,7 +294,7 @@ export function WarehouseStockReturnInspectDialog({
                                   variant="ghost"
                                   size="sm"
                                   className="h-9 px-2 text-xs"
-                                  disabled={maxRow <= 0}
+                                  disabled={maxRow <= 0 || lockGoodQty}
                                   onClick={() =>
                                     setSplitGood(item.request_item_id, split.id, maxRow)
                                   }

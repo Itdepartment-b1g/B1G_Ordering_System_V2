@@ -9,6 +9,12 @@ import {
   uploadStandardAccountReturnSignature,
 } from '../utils/uploadStandardAccountReturnEvidence';
 import { exportStandardAccountReturnPdf } from '../utils/exportStandardAccountReturnPdf';
+import {
+  isDisposalKind,
+  returnStockKindLabel,
+  stockSourceOf,
+  type ReturnStockKind,
+} from '../saReturnStockKind';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -45,8 +51,7 @@ type LinkedWarehouseLocation = {
   is_main: boolean;
 };
 
-/** my_inventory = sellable stock; item_disposal = client-returned / holds stock. */
-export type ReturnStockKind = 'my_inventory' | 'item_disposal';
+export type { ReturnStockKind } from '../saReturnStockKind';
 
 type DialogStep = 'choose' | 'form';
 
@@ -211,7 +216,7 @@ export function StandardAccountReturnToWarehouseDialog({
         };
       };
 
-      if (stockKind === 'item_disposal') {
+      if (stockSourceOf(stockKind) === 'client_return') {
         if (inventorySource === 'leader') {
           const { data, error } = await supabase
             .from('client_return_stock_holds')
@@ -479,7 +484,11 @@ export function StandardAccountReturnToWarehouseDialog({
         createdByName: userFullName ?? null,
         signatureUrl: signatureDataUrl || signature.url,
         footerNote:
-          stockKind === 'item_disposal' ? 'Disposal stock return to warehouse.' : undefined,
+          stockKind === 'item_disposal'
+            ? 'Disposal stock return to warehouse.'
+            : stockKind === 'live_disposal'
+              ? 'Live inventory disposal to warehouse. Not restocked.'
+              : undefined,
         lines: items.map((item) => {
           const row = rows.find((r) => r.variant_id === item.client_variant_id);
           return {
@@ -497,7 +506,7 @@ export function StandardAccountReturnToWarehouseDialog({
       });
 
       toast({
-        title: stockKind === 'item_disposal' ? 'Disposal submitted' : 'Return submitted',
+        title: isDisposalKind(stockKind) ? 'Disposal submitted' : 'Return submitted',
         description:
           returnStatus === 'pending_approval'
             ? `${result.request_number} submitted for super admin approval. PDF opened for print/save.`
@@ -572,10 +581,28 @@ export function StandardAccountReturnToWarehouseDialog({
                   <PackageMinus className="h-4 w-4" />
                 </span>
                 <div className="min-w-0 space-y-1">
-                  <h3 className="font-semibold leading-none">For Disposal</h3>
+                  <h3 className="font-semibold leading-none">For Disposal (Client return)</h3>
                   <p className="text-sm text-muted-foreground">
-                    Return client-order disposal stock only. Not sellable; warehouse inspects as
-                    disposal.
+                  Return client-order disposal stock. Deducted now. Warehouse can restock good units and records damaged units as disposal.
+                  </p>
+                </div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              className="rounded-lg border p-4 text-left hover:bg-muted/50 hover:border-primary/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={() => selectStockKind('live_disposal')}
+            >
+              <div className="flex items-start gap-3">
+                <span className="mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-muted">
+                  <PackageMinus className="h-4 w-4" />
+                </span>
+                <div className="min-w-0 space-y-1">
+                  <h3 className="font-semibold leading-none">For Disposal (From live inventory)</h3>
+                  <p className="text-sm text-muted-foreground">
+                    Dispose items from your live inventory. Deducted now; the warehouse records them
+                    as disposal and never restocks them.
                   </p>
                 </div>
               </div>
@@ -595,11 +622,15 @@ export function StandardAccountReturnToWarehouseDialog({
             <DialogTitle>
               {stockKind === 'item_disposal'
                 ? 'Return for item disposal'
-                : 'Return stock to warehouse'}
+                : stockKind === 'live_disposal'
+                  ? 'Dispose from live inventory'
+                  : 'Return stock to warehouse'}
             </DialogTitle>
             <DialogDescription>
               {stockKind === 'item_disposal'
                 ? 'Select client-returned disposal stock only. Qty cannot exceed disposal units.'
+                : stockKind === 'live_disposal'
+                  ? 'Select products from your live inventory to dispose. Qty cannot exceed available stock. The warehouse records these as disposal and does not restock them.'
                 : inventorySource === 'leader'
                   ? 'Choose main or a sub-warehouse, select products from your inventory, attach a proof photo, and sign.'
                   : 'Choose main or a sub-warehouse, select products, attach a proof photo, and sign.'}
@@ -608,9 +639,7 @@ export function StandardAccountReturnToWarehouseDialog({
 
           <div className="space-y-3 flex-1 overflow-y-auto min-h-0 pr-1">
             <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="secondary">
-                {stockKind === 'item_disposal' ? 'For Disposal' : 'Stock Return'}
-              </Badge>
+              <Badge variant="secondary">{returnStockKindLabel(stockKind)}</Badge>
               {canChangeType ? (
                 <Button
                   type="button"
@@ -690,6 +719,8 @@ export function StandardAccountReturnToWarehouseDialog({
                     ? inventorySource === 'leader'
                       ? 'No returned stock held for disposal.'
                       : 'No company returned stock for disposal.'
+                    : stockKind === 'live_disposal'
+                      ? 'No live inventory available to dispose.'
                     : inventorySource === 'leader'
                       ? 'No stock in your inventory to return.'
                       : 'No available stock to return.'}
@@ -880,7 +911,7 @@ export function StandardAccountReturnToWarehouseDialog({
               }
             >
               {submitting && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
-              {stockKind === 'item_disposal' ? 'Submit disposal' : 'Submit return'}
+              {isDisposalKind(stockKind) ? 'Submit disposal' : 'Submit return'}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -10,6 +10,7 @@ import PageManualDialog from '@/features/inventory/warehouse-manual/components/P
 import ClientStockReturnsManual from '@/features/inventory/warehouse-manual/components/ClientStockReturnsManual';
 import { useWarehouseLocationMembership } from './useWarehouseLocationMembership';
 import { WarehouseStockReturnInspectDialog } from './components/WarehouseStockReturnInspectDialog';
+import { parseReturnStockKind, type ReturnStockKind } from './saReturnStockKind';
 import {
   SaReturnAccordionList,
   SaReturnExpandedPanel,
@@ -100,7 +101,7 @@ type ClientReturnRow = {
   created_at: string;
   approved_at: string | null;
   inspected_at: string | null;
-  return_type: 'my_inventory' | 'item_disposal';
+  return_type: ReturnStockKind;
   destination_location_id: string | null;
   signature_url: string | null;
   signature_path: string | null;
@@ -279,7 +280,7 @@ function mapRow(raw: Record<string, unknown>): ClientReturnRow {
     created_at: raw.created_at as string,
     approved_at: (raw.approved_at as string | null) ?? null,
     inspected_at: inspectedAt,
-    return_type: raw.return_type === 'item_disposal' ? 'item_disposal' : 'my_inventory',
+    return_type: parseReturnStockKind(raw.return_type),
     destination_location_id: (raw.destination_location_id as string | null) ?? null,
     signature_url: (raw.signature_url as string | null) ?? null,
     signature_path: (raw.signature_path as string | null) ?? null,
@@ -609,6 +610,8 @@ export default function WarehouseClientStockReturnsPage() {
   };
 
   const openInspect = (row: ClientReturnRow) => {
+    // Live inventory disposal: every remaining unit is disposal; nothing can be restocked.
+    const isLiveDisposal = row.return_type === 'live_disposal';
     const items: InspectRequestItem[] = row.items
       .filter((i) => i.return_quantity > i.inspected_quantity)
       .map((i) => ({
@@ -621,7 +624,13 @@ export default function WarehouseClientStockReturnsPage() {
         sub_expiration_date: null,
         return_quantity: i.return_quantity,
         inspected_quantity: i.inspected_quantity,
-        splits: [createInspectSplit()],
+        splits: [
+          createInspectSplit(
+            isLiveDisposal
+              ? { qty_damaged: i.return_quantity - i.inspected_quantity }
+              : undefined
+          ),
+        ],
       }));
 
     if (items.length === 0) {
@@ -856,7 +865,9 @@ export default function WarehouseClientStockReturnsPage() {
                 canCancelRow={(row) =>
                   (isMainWarehouseUser ||
                     row.destination_location_id === membership.locationId) &&
-                  row.status === 'pending_receive'
+                  row.status === 'pending_receive' &&
+                  // Client-return disposal cancel restores stock to the wrong place; hidden until fixed.
+                  row.return_type !== 'item_disposal'
                 }
                 onCancel={(row) => setCancelTarget(row)}
               />
@@ -947,6 +958,7 @@ export default function WarehouseClientStockReturnsPage() {
         }
         requestNotes={selectedReturn?.notes}
         items={inspectItems}
+        lockGoodQty={selectedReturn?.return_type === 'live_disposal'}
         onItemsChange={setInspectItems}
         mainLots={inspectLots}
         loadingLots={loadingInspectLots}
