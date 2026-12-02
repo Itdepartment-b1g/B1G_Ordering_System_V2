@@ -69,6 +69,7 @@ export function ConsignmentDetailDialog({ consignment, onOpenChange, onChanged }
   const [paySigning, setPaySigning] = useState(false);
   const [paySignature, setPaySignature] = useState('');
   const [payConfirm, setPayConfirm] = useState(false);
+  const [showPayForm, setShowPayForm] = useState(false);
   const [convertMethod, setConvertMethod] = useState<ConsignmentPaymentMethod | ''>('');
   const [bankType, setBankType] = useState('');
   const [convertPhotos, setConvertPhotos] = useState<PackageProofPhotoItem[]>([]);
@@ -121,6 +122,7 @@ export function ConsignmentDetailDialog({ consignment, onOpenChange, onChanged }
     setPaySignature('');
     setPaySigning(false);
     setPayConfirm(false);
+    setShowPayForm(false);
     setConvertSignature('');
     setConvertSigning(false);
     setConvertConfirm(false);
@@ -152,6 +154,7 @@ export function ConsignmentDetailDialog({ consignment, onOpenChange, onChanged }
     setPaySignature('');
     setPaySigning(false);
     setPayConfirm(false);
+    setShowPayForm(false);
   };
 
   const startPayment = () => {
@@ -556,9 +559,33 @@ export function ConsignmentDetailDialog({ consignment, onOpenChange, onChanged }
             </AccordionItem>
           </Accordion>
 
-          {canPay && !paySigning && (
+          {canPay && !paySigning && !showPayForm && (
+            <div className="flex justify-end">
+              <Button type="button" onClick={() => setShowPayForm(true)} disabled={busy}>
+                Record payment
+              </Button>
+            </div>
+          )}
+
+          {canPay && !paySigning && showPayForm && (
             <div className="space-y-3 rounded-lg border p-4">
-              <h3 className="font-medium">Record a payment</h3>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h3 className="font-medium">Record a payment</h3>
+                  <p className="text-sm text-muted-foreground">
+                    Enter what the client paid. You can cancel if you only wanted to review.
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setShowPayForm(false)}
+                  disabled={busy}
+                >
+                  Cancel
+                </Button>
+              </div>
               {consignment.items
                 .filter((item) => item.quantity_remaining > 0)
                 .map((item) => (

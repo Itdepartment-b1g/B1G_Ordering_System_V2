@@ -46,6 +46,16 @@ const STATUS_ORDER: ConsignmentStatus[] = ['open', 'partial', 'settled', 'closed
 
 type SortKey = 'number' | 'date' | 'client' | 'agent' | 'status' | 'float' | 'balance';
 
+function statusDisplay(row: ConsignmentOrder): { label: string; variant: 'default' | 'secondary' } {
+  if (row.status === 'closed' && row.quantity_paid > 0) {
+    return { label: 'Closed · ready for order', variant: 'default' };
+  }
+  return {
+    label: STATUS_LABEL[row.status],
+    variant: row.status === 'settled' ? 'default' : 'secondary',
+  };
+}
+
 function compareRows(a: ConsignmentOrder, b: ConsignmentOrder, key: SortKey): number {
   switch (key) {
     case 'number':
@@ -197,95 +207,164 @@ export default function ConsignmentsPage() {
             ) : rows.length === 0 ? (
               <p className="text-sm text-muted-foreground">No consignments match these filters.</p>
             ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <SortableTableHead
-                      label="Number"
-                      sortKey="number"
-                      sortDirection={sortDirection('number')}
-                      onSort={(key) => setSortState((current) => getNextTableSortCycleState(current, key))}
-                    />
-                    <SortableTableHead
-                      label="Date"
-                      sortKey="date"
-                      sortDirection={sortDirection('date')}
-                      onSort={(key) => setSortState((current) => getNextTableSortCycleState(current, key))}
-                    />
-                    <SortableTableHead
-                      label="Client"
-                      sortKey="client"
-                      sortDirection={sortDirection('client')}
-                      onSort={(key) => setSortState((current) => getNextTableSortCycleState(current, key))}
-                    />
-                    <SortableTableHead
-                      label="Agent"
-                      sortKey="agent"
-                      sortDirection={sortDirection('agent')}
-                      onSort={(key) => setSortState((current) => getNextTableSortCycleState(current, key))}
-                    />
-                    <SortableTableHead
-                      label="Status"
-                      sortKey="status"
-                      sortDirection={sortDirection('status')}
-                      onSort={(key) => setSortState((current) => getNextTableSortCycleState(current, key))}
-                    />
-                    <SortableTableHead
-                      label="Float left"
-                      sortKey="float"
-                      sortDirection={sortDirection('float')}
-                      onSort={(key) => setSortState((current) => getNextTableSortCycleState(current, key))}
-                      className="text-right"
-                    />
-                    <SortableTableHead
-                      label="Balance left"
-                      sortKey="balance"
-                      sortDirection={sortDirection('balance')}
-                      onSort={(key) => setSortState((current) => getNextTableSortCycleState(current, key))}
-                      className="text-right"
-                    />
-                    <TableHead className="w-12" />
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {rows.map((row) => (
-                    <TableRow key={row.id}>
-                      <TableCell className="font-medium">{row.consignment_number}</TableCell>
-                      <TableCell>{row.order_date}</TableCell>
-                      <TableCell>{row.client_name}</TableCell>
-                      <TableCell>{row.agent_name}</TableCell>
-                      <TableCell>
-                        <Badge variant={row.status === 'settled' || (row.status === 'closed' && row.quantity_paid > 0) ? 'default' : 'secondary'}>
-                          {row.status === 'closed' && row.quantity_paid > 0
-                            ? 'Closed · ready for order'
-                            : STATUS_LABEL[row.status]}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-right">{row.quantity_remaining}</TableCell>
-                      <TableCell className="text-right">{money(row.amount_remaining)}</TableCell>
-                      <TableCell className="text-right">
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button size="icon" variant="ghost" aria-label="Consignment actions">
-                              <MoreVertical className="h-4 w-4" />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="w-40">
-                            <DropdownMenuItem onSelect={() => window.setTimeout(() => setSelected(row), 0)}>
-                              <Eye className="mr-2 h-4 w-4" />
-                              Open
-                            </DropdownMenuItem>
-                            <DropdownMenuItem onSelect={() => window.setTimeout(() => setTimeline(row), 0)}>
-                              <Clock className="mr-2 h-4 w-4" />
-                              Timeline
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+              <>
+                <div className="md:hidden space-y-2">
+                  {rows.map((row) => {
+                    const statusMeta = statusDisplay(row);
+                    return (
+                      <Card key={row.id}>
+                        <div className="p-3 space-y-2">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0 flex-1">
+                              <div className="break-all font-mono text-sm font-semibold leading-snug">
+                                {row.consignment_number}
+                              </div>
+                              <div className="mt-1.5">
+                                <Badge variant={statusMeta.variant} className="whitespace-normal text-left text-xs leading-tight">
+                                  {statusMeta.label}
+                                </Badge>
+                              </div>
+                              <div className="mt-1.5 text-xs text-muted-foreground">{row.client_name}</div>
+                            </div>
+                            <DropdownMenu modal={false}>
+                              <DropdownMenuTrigger asChild>
+                                <Button
+                                  type="button"
+                                  size="icon"
+                                  variant="ghost"
+                                  className="h-8 w-8 shrink-0"
+                                  aria-label={`Actions for ${row.consignment_number}`}
+                                >
+                                  <MoreVertical className="h-4 w-4" />
+                                </Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end" className="w-40">
+                                <DropdownMenuItem onSelect={() => window.setTimeout(() => setSelected(row), 0)}>
+                                  <Eye className="mr-2 h-4 w-4" />
+                                  Open
+                                </DropdownMenuItem>
+                                <DropdownMenuItem onSelect={() => window.setTimeout(() => setTimeline(row), 0)}>
+                                  <Clock className="mr-2 h-4 w-4" />
+                                  Timeline
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          </div>
+                          <div className="space-y-1.5 border-t pt-2 text-xs">
+                            <div className="flex items-center justify-between gap-3">
+                              <span className="text-muted-foreground">Agent</span>
+                              <span className="text-right font-medium">{row.agent_name}</span>
+                            </div>
+                            <div className="flex items-center justify-between gap-3">
+                              <span className="text-muted-foreground">Date</span>
+                              <span className="font-medium">{row.order_date}</span>
+                            </div>
+                            <div className="flex items-center justify-between gap-3">
+                              <span className="text-muted-foreground">Float left</span>
+                              <span className="font-medium">{row.quantity_remaining}</span>
+                            </div>
+                            <div className="flex items-center justify-between gap-3">
+                              <span className="text-muted-foreground">Balance left</span>
+                              <span className="text-sm font-semibold">{money(row.amount_remaining)}</span>
+                            </div>
+                          </div>
+                        </div>
+                      </Card>
+                    );
+                  })}
+                </div>
+
+                <div className="hidden md:block w-full overflow-x-auto">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <SortableTableHead
+                          label="Number"
+                          sortKey="number"
+                          sortDirection={sortDirection('number')}
+                          onSort={(key) => setSortState((current) => getNextTableSortCycleState(current, key))}
+                        />
+                        <SortableTableHead
+                          label="Date"
+                          sortKey="date"
+                          sortDirection={sortDirection('date')}
+                          onSort={(key) => setSortState((current) => getNextTableSortCycleState(current, key))}
+                        />
+                        <SortableTableHead
+                          label="Client"
+                          sortKey="client"
+                          sortDirection={sortDirection('client')}
+                          onSort={(key) => setSortState((current) => getNextTableSortCycleState(current, key))}
+                        />
+                        <SortableTableHead
+                          label="Agent"
+                          sortKey="agent"
+                          sortDirection={sortDirection('agent')}
+                          onSort={(key) => setSortState((current) => getNextTableSortCycleState(current, key))}
+                        />
+                        <SortableTableHead
+                          label="Status"
+                          sortKey="status"
+                          sortDirection={sortDirection('status')}
+                          onSort={(key) => setSortState((current) => getNextTableSortCycleState(current, key))}
+                        />
+                        <SortableTableHead
+                          label="Float left"
+                          sortKey="float"
+                          sortDirection={sortDirection('float')}
+                          onSort={(key) => setSortState((current) => getNextTableSortCycleState(current, key))}
+                          className="text-right"
+                        />
+                        <SortableTableHead
+                          label="Balance left"
+                          sortKey="balance"
+                          sortDirection={sortDirection('balance')}
+                          onSort={(key) => setSortState((current) => getNextTableSortCycleState(current, key))}
+                          className="text-right"
+                        />
+                        <TableHead className="w-12" />
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {rows.map((row) => {
+                        const statusMeta = statusDisplay(row);
+                        return (
+                          <TableRow key={row.id}>
+                            <TableCell className="font-medium">{row.consignment_number}</TableCell>
+                            <TableCell>{row.order_date}</TableCell>
+                            <TableCell>{row.client_name}</TableCell>
+                            <TableCell>{row.agent_name}</TableCell>
+                            <TableCell>
+                              <Badge variant={statusMeta.variant}>{statusMeta.label}</Badge>
+                            </TableCell>
+                            <TableCell className="text-right">{row.quantity_remaining}</TableCell>
+                            <TableCell className="text-right">{money(row.amount_remaining)}</TableCell>
+                            <TableCell className="text-right">
+                              <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                  <Button size="icon" variant="ghost" aria-label="Consignment actions">
+                                    <MoreVertical className="h-4 w-4" />
+                                  </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end" className="w-40">
+                                  <DropdownMenuItem onSelect={() => window.setTimeout(() => setSelected(row), 0)}>
+                                    <Eye className="mr-2 h-4 w-4" />
+                                    Open
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem onSelect={() => window.setTimeout(() => setTimeline(row), 0)}>
+                                    <Clock className="mr-2 h-4 w-4" />
+                                    Timeline
+                                  </DropdownMenuItem>
+                                </DropdownMenuContent>
+                              </DropdownMenu>
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </div>
+              </>
             )}
           </CardContent>
         </Card>
