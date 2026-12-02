@@ -57,6 +57,7 @@ const agentMenuItems: MenuItem[] = [
   { title: 'Mobile Sales Stock', url: '/inventory/mobile-request', description: 'Request stock specifically for mobile sales inventory.' },
   { title: 'My Clients', url: '/my-clients', description: 'Manage your assigned clients, visit history, and details.' },
   { title: 'My Orders', url: '/my-orders', description: 'Create and track orders you have placed for clients.' },
+  { title: 'Consignments', url: '/consignments', description: 'Create floating stock for a client, record payments, and turn settled consignments into orders.' },
   { title: 'My Activity', url: '/system-history', description: 'See a history of your own actions and changes in the system.' },
   { title: 'Calendar', url: '/calendar', description: 'Plan and track your field tasks, visits, and follow-ups.' },
   { title: 'Profile', url: '/profile', description: 'Manage your user profile and password.' },
@@ -87,6 +88,7 @@ const leaderMenuItems: MenuItem[] = [
   ]},
   { title: 'My Clients', url: '/my-clients', description: 'View clients associated with you as a leader.' },
   { title: 'My Orders', url: '/my-orders', description: 'View orders you have created or are responsible for.' },
+  { title: 'Consignments', url: '/consignments', description: 'Create floating stock for a client, record payments, and turn settled consignments into orders.' },
   { title: 'Order Management', url: '/leader-orders', description: 'View and monitor orders from all your team members.' },
   { title: 'Team Activity', url: '/system-history', description: 'Audit view of your teams important actions.' },
   { title: 'Calendar', url: '/calendar', description: 'See team tasks and schedules in a shared calendar.' },
@@ -170,6 +172,7 @@ const superAdminMenuItems: MenuItem[] = [
   { title: 'Finance', url: '/finance-section', description: 'Finance hub for the entire tenant.', hasSubmenu: true, submenu: [
     { title: 'Finance Page', url: '/finance', description: 'Top-level financial performance overview.' },
     { title: 'Order List', url: '/orders', description: 'Review all orders processed across the tenant.' },
+    { title: 'Consignments', url: '/consignments', description: 'View Standard Accounts consignments. Super admin access is view only.' },
     { title: 'Cash Deposits', url: '/inventory/cash-deposits', description: 'Oversee deposit reconciliation across teams and companies.' },
   ]},
   { title: 'Procurement', url: '/purchase-order-management', description: 'Central procurement controls for brands and suppliers.', hasSubmenu: true, submenu: [

@@ -1,0 +1,985 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
+import { Badge } from '@/components/ui/badge';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { SignatureCanvas } from '@/components/ui/signature-canvas';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { useToast } from '@/hooks/use-toast';
+import { useAuth } from '@/features/auth';
+import { useAgentInventory } from '@/features/inventory/hooks';
+import { Expand, Loader2, Printer } from 'lucide-react';
+import {
+  generateAndOpenConsignmentPaymentPrint,
+  generateAndOpenConsignmentPrint,
+} from './generateConsignmentPrint';
+import { PaymentProofPreviewContent } from '@/features/key-accounts/components/KeyAccountPaymentProofPreview';
+import {
+  MultiProofPhotoField,
+  revokePackageProofPreviews,
+  type PackageProofPhotoItem,
+} from '@/features/shared/components/MultiProofPhotoField';
+import { paymentProofPathIsPdf } from '@/features/key-accounts/kaPaymentProofUpload';
+import {
+  closeConsignment,
+  convertConsignment,
+  lineAmount,
+  money,
+  recordConsignmentPayment,
+  uploadConsignmentFile,
+  uploadConsignmentSignature,
+} from './consignmentApi';
+import type { ConsignmentOrder, ConsignmentPaymentMethod } from './types';
+
+const STATUS_LABEL: Record<ConsignmentOrder['status'], string> = {
+  open: 'Open',
+  partial: 'Partial',
+  settled: 'Settled',
+  closed: 'Closed',
+  converted: 'Converted',
+};
+
+interface ConsignmentDetailDialogProps {
+  consignment: ConsignmentOrder | null;
+  onOpenChange: (open: boolean) => void;
+  onChanged: () => void;
+}
+
+export function ConsignmentDetailDialog({ consignment, onOpenChange, onChanged }: ConsignmentDetailDialogProps) {
+  const { user, impersonatedCompany } = useAuth();
+  const { toast } = useToast();
+  const { refreshInventory } = useAgentInventory();
+  const [payQty, setPayQty] = useState<Record<string, number>>({});
+  const [payNotes, setPayNotes] = useState('');
+  const [payPhotos, setPayPhotos] = useState<PackageProofPhotoItem[]>([]);
+  const [paySigning, setPaySigning] = useState(false);
+  const [paySignature, setPaySignature] = useState('');
+  const [payConfirm, setPayConfirm] = useState(false);
+  const [convertMethod, setConvertMethod] = useState<ConsignmentPaymentMethod | ''>('');
+  const [bankType, setBankType] = useState('');
+  const [convertPhotos, setConvertPhotos] = useState<PackageProofPhotoItem[]>([]);
+  const [convertNotes, setConvertNotes] = useState('');
+  const [convertSigning, setConvertSigning] = useState(false);
+  const [convertSignature, setConvertSignature] = useState('');
+  const [convertConfirm, setConvertConfirm] = useState(false);
+  const [showConvertForm, setShowConvertForm] = useState(false);
+  const [confirmClose, setConfirmClose] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const canManage =
+    !impersonatedCompany &&
+    (user?.role === 'mobile_sales' || user?.role === 'sales_agent' || user?.role === 'team_leader');
+
+  const payLines = useMemo(() => {
+    if (!consignment) return [];
+    return consignment.items
+      .map((item) => ({
+        item,
+        quantity: Math.min(Math.max(0, Math.floor(Number(payQty[item.id] || 0))), item.quantity_remaining),
+      }))
+      .filter((line) => line.quantity > 0);
+  }, [consignment, payQty]);
+
+  const payAmount = payLines.reduce((sum, line) => sum + lineAmount(line.quantity, line.item.unit_price), 0);
+  const payFile = payPhotos[0]?.file ?? null;
+  const convertFile = convertPhotos[0]?.file ?? null;
+  const photosRef = useRef({ pay: payPhotos, convert: convertPhotos });
+  photosRef.current = { pay: payPhotos, convert: convertPhotos };
+
+  useEffect(() => {
+    return () => {
+      revokePackageProofPreviews(photosRef.current.pay);
+      revokePackageProofPreviews(photosRef.current.convert);
+    };
+  }, []);
+
+  useEffect(() => {
+    setPayPhotos((current) => {
+      revokePackageProofPreviews(current);
+      return [];
+    });
+    setConvertPhotos((current) => {
+      revokePackageProofPreviews(current);
+      return [];
+    });
+    setPayQty({});
+    setPayNotes('');
+    setPaySignature('');
+    setPaySigning(false);
+    setPayConfirm(false);
+    setConvertSignature('');
+    setConvertSigning(false);
+    setConvertConfirm(false);
+    setShowConvertForm(false);
+  }, [consignment?.id]);
+
+  if (!consignment) return null;
+
+  const canPay = canManage && (consignment.status === 'open' || consignment.status === 'partial');
+  const canClose = canPay && consignment.quantity_remaining > 0;
+  const canConvert =
+    canManage &&
+    (consignment.status === 'settled' || (consignment.status === 'closed' && consignment.quantity_paid > 0));
+  const paidItems = consignment.items.filter((item) => item.quantity_paid > 0);
+  const returnedItems = consignment.items.filter((item) => item.quantity_returned > 0);
+  const showReturnedColumn =
+    consignment.status === 'closed' ||
+    consignment.status === 'converted' ||
+    returnedItems.length > 0 ||
+    consignment.quantity_returned > 0;
+
+  const resetPay = () => {
+    setPayQty({});
+    setPayNotes('');
+    setPayPhotos((current) => {
+      revokePackageProofPreviews(current);
+      return [];
+    });
+    setPaySignature('');
+    setPaySigning(false);
+    setPayConfirm(false);
+  };
+
+  const startPayment = () => {
+    if (payLines.length === 0) {
+      toast({ title: 'Enter the quantity paid', variant: 'destructive' });
+      return;
+    }
+    for (const line of payLines) {
+      if (line.quantity > line.item.quantity_remaining) {
+        toast({ title: `${line.item.variant_name} is over the remaining float`, variant: 'destructive' });
+        return;
+      }
+    }
+    if (!payFile) {
+      toast({ title: 'Upload the proof of payment', variant: 'destructive' });
+      return;
+    }
+    setPaySigning(true);
+  };
+
+  const openPaymentConfirm = () => {
+    if (!paySignature) {
+      toast({ title: 'Save the signature first', variant: 'destructive' });
+      return;
+    }
+    if (!payFile) {
+      toast({ title: 'Upload the proof of payment', variant: 'destructive' });
+      return;
+    }
+    if (payLines.length === 0) {
+      toast({ title: 'Enter the quantity paid', variant: 'destructive' });
+      return;
+    }
+    for (const line of payLines) {
+      if (line.quantity > line.item.quantity_remaining) {
+        toast({ title: `${line.item.variant_name} is over the remaining float`, variant: 'destructive' });
+        return;
+      }
+    }
+    setPayConfirm(true);
+  };
+
+  const submitPayment = async () => {
+    if (!user?.company_id || !payFile || !paySignature || busy) return;
+    setBusy(true);
+    try {
+      const proofUrl = await uploadConsignmentFile(
+        user.company_id,
+        'proofs',
+        payFile,
+        payFile.name.split('.').pop() || 'jpg',
+        payFile.type || 'image/jpeg'
+      );
+      const signatureUrl = await uploadConsignmentSignature(user.company_id, paySignature);
+      await recordConsignmentPayment({
+        consignmentId: consignment.id,
+        items: payLines.map((line) => ({
+          consignment_order_item_id: line.item.id,
+          quantity: line.quantity,
+        })),
+        amount: payAmount,
+        proofUrl,
+        signatureUrl,
+        notes: payNotes,
+      });
+      toast({ title: 'Payment recorded' });
+      resetPay();
+      onChanged();
+    } catch (error) {
+      toast({
+        title: 'Could not record the payment',
+        description: error instanceof Error ? error.message : 'Try again',
+        variant: 'destructive',
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submitClose = async () => {
+    setBusy(true);
+    try {
+      await closeConsignment(consignment.id);
+      await refreshInventory();
+      toast({ title: 'Consignment closed', description: 'Unpaid quantity is back in inventory.' });
+      setConfirmClose(false);
+      onChanged();
+    } catch (error) {
+      toast({
+        title: 'Could not close the consignment',
+        description: error instanceof Error ? error.message : 'Try again',
+        variant: 'destructive',
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const startConvert = () => {
+    if (!convertMethod) {
+      toast({ title: 'Select bank, GCash, cash, or cheque', variant: 'destructive' });
+      return;
+    }
+    if (convertMethod === 'BANK_TRANSFER' && !bankType) {
+      toast({ title: 'Select the bank', variant: 'destructive' });
+      return;
+    }
+    if (!convertFile) {
+      toast({ title: 'Upload the order payment proof', variant: 'destructive' });
+      return;
+    }
+    setConvertSigning(true);
+  };
+
+  const openConvertConfirm = () => {
+    if (!convertSignature) {
+      toast({ title: 'Save the signature first', variant: 'destructive' });
+      return;
+    }
+    if (!convertMethod) {
+      toast({ title: 'Select bank, GCash, cash, or cheque', variant: 'destructive' });
+      return;
+    }
+    if (convertMethod === 'BANK_TRANSFER' && !bankType) {
+      toast({ title: 'Select the bank', variant: 'destructive' });
+      return;
+    }
+    if (!convertFile) {
+      toast({ title: 'Upload the order payment proof', variant: 'destructive' });
+      return;
+    }
+    setConvertConfirm(true);
+  };
+
+  const submitConvert = async () => {
+    if (!user?.company_id || !convertFile || !convertMethod || !convertSignature || busy) return;
+    setBusy(true);
+    try {
+      const proofUrl = await uploadConsignmentFile(
+        user.company_id,
+        'order-proofs',
+        convertFile,
+        convertFile.name.split('.').pop() || 'jpg',
+        convertFile.type || 'image/jpeg'
+      );
+      const signatureUrl = await uploadConsignmentSignature(user.company_id, convertSignature);
+      const result = await convertConsignment({
+        consignmentId: consignment.id,
+        paymentMethod: convertMethod,
+        bankType: convertMethod === 'BANK_TRANSFER' ? bankType : null,
+        proofUrl,
+        signatureUrl,
+        notes: convertNotes,
+      });
+      const orderNumber = String(result.data?.order_number || '');
+      toast({
+        title: 'Order created',
+        description: orderNumber
+          ? `${orderNumber} was created from the paid items. Inventory was not deducted again.`
+          : 'Inventory was not deducted again.',
+      });
+      setConvertPhotos((current) => {
+        revokePackageProofPreviews(current);
+        return [];
+      });
+      setConvertSignature('');
+      setConvertSigning(false);
+      setConvertConfirm(false);
+      setShowConvertForm(false);
+      onChanged();
+    } catch (error) {
+      toast({
+        title: 'Could not create the order',
+        description: error instanceof Error ? error.message : 'Try again',
+        variant: 'destructive',
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const convertHint =
+    convertMethod === 'BANK_TRANSFER' || convertMethod === 'GCASH'
+      ? 'This order goes straight to Pending Finance Review.'
+      : convertMethod === 'CASH' || convertMethod === 'CHEQUE'
+        ? consignment.agent_role === 'team_leader'
+          ? 'The team leader already holds this cash, so it skips agent remittance and opens a deposit for the team leader to record.'
+          : 'This stays with the agent until they remit it and the team leader records the deposit.'
+        : 'Payment is full because these items are already paid. Choose how that money is turned over.';
+
+  return (
+    <>
+      <Dialog
+        open={!!consignment}
+        onOpenChange={(open) => {
+          if (busy) return;
+          onOpenChange(open);
+        }}
+      >
+        <DialogContent
+          className="max-w-4xl max-h-[90vh] overflow-y-auto"
+          onOpenAutoFocus={(event) => event.preventDefault()}
+        >
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 flex-wrap">
+              {consignment.consignment_number}
+              <Badge
+                variant={
+                  consignment.status === 'settled' ||
+                  (consignment.status === 'closed' && consignment.quantity_paid > 0)
+                    ? 'default'
+                    : 'secondary'
+                }
+              >
+                {consignment.status === 'closed' && consignment.quantity_paid > 0
+                  ? 'Closed · ready for order'
+                  : STATUS_LABEL[consignment.status]}
+              </Badge>
+            </DialogTitle>
+            <DialogDescription>
+              {consignment.client_name} · {consignment.agent_name} · {consignment.order_date}
+              {consignment.order_number ? ` · Order ${consignment.order_number}` : ''}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => generateAndOpenConsignmentPrint(consignment)}
+              disabled={busy}
+            >
+              <Printer className="mr-2 h-4 w-4" />
+              Print consignment
+            </Button>
+            {canClose ? (
+              <Button type="button" variant="outline" onClick={() => setConfirmClose(true)} disabled={busy}>
+                Close and return unpaid stock
+              </Button>
+            ) : null}
+          </div>
+
+          {consignment.status === 'settled' && (
+            <p className="rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
+              The client paid everything. Use <span className="font-medium">Turn into order</span> when you are ready
+              to create the ORD.
+            </p>
+          )}
+
+          {consignment.status === 'closed' && consignment.quantity_paid > 0 && (
+            <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              Unpaid stock was returned to inventory. Paid items can still become an order with{' '}
+              <span className="font-medium">Turn into order</span>.
+            </p>
+          )}
+
+          {consignment.status === 'closed' && consignment.quantity_paid <= 0 && (
+            <p className="rounded-md border border-muted bg-muted/40 px-3 py-2 text-sm">
+              This consignment is closed. Unpaid stock was returned and there is nothing left to convert into an order.
+            </p>
+          )}
+
+          <div className="grid gap-3 sm:grid-cols-4">
+            {[
+              { label: 'Floated', value: String(consignment.quantity_floated) },
+              { label: 'Paid quantity', value: String(consignment.quantity_paid) },
+              {
+                label: showReturnedColumn ? 'Returned' : 'Float left',
+                value: String(showReturnedColumn ? consignment.quantity_returned : consignment.quantity_remaining),
+              },
+              { label: 'Balance left', value: money(consignment.amount_remaining) },
+            ].map((stat) => (
+              <Card key={stat.label}>
+                <CardContent className="p-4">
+                  <p className="text-xs text-muted-foreground">{stat.label}</p>
+                  <p className="mt-1 text-xl font-semibold">{stat.value}</p>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+
+          {(consignment.status === 'closed' || consignment.status === 'settled' || consignment.status === 'converted') &&
+          (returnedItems.length > 0 || paidItems.length > 0) ? (
+            <div className="grid gap-3 md:grid-cols-2">
+              {returnedItems.length > 0 ? (
+                <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-4 space-y-2">
+                  <h3 className="text-sm font-medium text-amber-900">Returned to inventory</h3>
+                  <div className="space-y-1 text-sm">
+                    {returnedItems.map((item) => (
+                      <div key={item.id} className="flex justify-between gap-3">
+                        <span>
+                          {item.variant_name} × {item.quantity_returned}
+                        </span>
+                        <span className="text-muted-foreground">{money(lineAmount(item.quantity_returned, item.unit_price))}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+              {paidItems.length > 0 ? (
+                <div className="rounded-lg border border-primary/20 bg-primary/5 p-4 space-y-2">
+                  <h3 className="text-sm font-medium">
+                    {consignment.status === 'converted' ? 'Converted to order' : 'Ready for order'}
+                  </h3>
+                  <div className="space-y-1 text-sm">
+                    {paidItems.map((item) => (
+                      <div key={item.id} className="flex justify-between gap-3">
+                        <span>
+                          {item.variant_name} × {item.quantity_paid}
+                        </span>
+                        <span>{money(lineAmount(item.quantity_paid, item.unit_price))}</span>
+                      </div>
+                    ))}
+                    <div className="flex justify-between border-t pt-1 font-medium">
+                      <span>Total</span>
+                      <span>{money(consignment.amount_paid)}</span>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
+          <div className="overflow-x-auto rounded-lg border">
+            <table className="w-full text-sm">
+              <thead className="bg-muted/50 text-left">
+                <tr>
+                  <th className="p-2">Item</th>
+                  <th className="p-2">Price</th>
+                  <th className="p-2">Floated</th>
+                  <th className="p-2">Paid</th>
+                  <th className="p-2">{showReturnedColumn ? 'Returned' : 'Left'}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {consignment.items.map((item) => (
+                  <tr key={item.id} className="border-t">
+                    <td className="p-2">
+                      <div className="font-medium">{item.variant_name}</div>
+                      <div className="text-xs text-muted-foreground">{item.brand_name}</div>
+                    </td>
+                    <td className="p-2">{money(item.unit_price)}</td>
+                    <td className="p-2">{item.quantity_floated}</td>
+                    <td className="p-2">{item.quantity_paid}</td>
+                    <td className="p-2">{showReturnedColumn ? item.quantity_returned : item.quantity_remaining}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <Accordion type="single" collapsible className="rounded-lg border px-4">
+            <AccordionItem value="payments" className="border-b-0">
+              <AccordionTrigger className="rounded-md hover:no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                <span className="flex items-center gap-2">
+                  Payment history
+                  <Badge variant="secondary">{consignment.payments.length}</Badge>
+                </span>
+              </AccordionTrigger>
+              <AccordionContent>
+                {consignment.payments.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">No payments yet.</p>
+                ) : (
+                  <div className="space-y-3">
+                    {consignment.payments.map((payment, index) => (
+                      <div key={payment.id} className="rounded-lg border p-3 text-sm">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="font-medium">
+                            Payment {index + 1} · {money(payment.amount)} · {payment.quantity_settled} pcs
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-muted-foreground">
+                              {new Date(payment.created_at).toLocaleString()} · {payment.recorded_by_name}
+                            </span>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="h-7"
+                              onClick={() => generateAndOpenConsignmentPaymentPrint(consignment, payment, index)}
+                            >
+                              <Printer className="mr-1 h-3.5 w-3.5" />
+                              Print
+                            </Button>
+                          </div>
+                        </div>
+                        <div className="mt-1 text-muted-foreground">
+                          {payment.lines.map((line) => {
+                            const item = consignment.items.find((entry) => entry.id === line.consignment_order_item_id);
+                            return `${item?.variant_name || 'Item'} × ${line.quantity}`;
+                          }).join(', ')}
+                        </div>
+                        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                          <StoredProofPreview url={payment.proof_url} label="Proof of payment" />
+                          <StoredProofPreview url={payment.signature_url} label="Signature" />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </AccordionContent>
+            </AccordionItem>
+          </Accordion>
+
+          {canPay && !paySigning && (
+            <div className="space-y-3 rounded-lg border p-4">
+              <h3 className="font-medium">Record a payment</h3>
+              {consignment.items
+                .filter((item) => item.quantity_remaining > 0)
+                .map((item) => (
+                  <div key={item.id} className="grid grid-cols-[1fr_120px] items-center gap-3 text-sm">
+                    <div>
+                      <div className="font-medium">{item.variant_name}</div>
+                      <div className="text-muted-foreground">{item.quantity_remaining} still floating</div>
+                    </div>
+                    <Input
+                      type="number"
+                      min={0}
+                      max={item.quantity_remaining}
+                      placeholder="Qty paid"
+                      value={payQty[item.id] ?? ''}
+                      onChange={(event) => {
+                        const raw = event.target.value;
+                        if (raw === '') {
+                          const next = { ...payQty };
+                          delete next[item.id];
+                          setPayQty(next);
+                          return;
+                        }
+                        const typed = Math.floor(Number(raw));
+                        const capped = Number.isFinite(typed)
+                          ? Math.min(Math.max(0, typed), item.quantity_remaining)
+                          : 0;
+                        setPayQty({ ...payQty, [item.id]: capped });
+                      }}
+                    />
+                  </div>
+                ))}
+              <div className="text-sm font-medium">Amount {money(payAmount)}</div>
+              <MultiProofPhotoField
+                label="Proof of payment"
+                emptyTitle="Upload proof of payment"
+                recommendedHint="Required"
+                value={payPhotos}
+                onChange={setPayPhotos}
+                max={1}
+                enableCamera
+                disabled={busy}
+              />
+              <div className="space-y-2">
+                <Label>Notes</Label>
+                <Textarea value={payNotes} onChange={(event) => setPayNotes(event.target.value)} rows={2} />
+              </div>
+              {paySignature ? (
+                <div className="space-y-2 text-center">
+                  <div className="text-sm text-muted-foreground">Signature saved</div>
+                  <img src={paySignature} alt="Payment signature" className="mx-auto h-24 rounded-md border bg-white" />
+                </div>
+              ) : null}
+              <div className="flex items-center justify-between gap-2">
+                <Button type="button" variant="outline" onClick={startPayment} disabled={busy}>
+                  {paySignature ? 'Sign again' : 'Sign payment'}
+                </Button>
+                <Button type="button" onClick={openPaymentConfirm} disabled={busy || !paySignature}>
+                  Record payment
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {paySigning && (
+            <SignatureCanvas
+              title="Sign this payment"
+              description="Saving the signature does not record the payment yet."
+              onCancel={() => setPaySigning(false)}
+              onSave={(dataUrl) => {
+                setPaySignature(dataUrl);
+                setPaySigning(false);
+              }}
+            />
+          )}
+
+          {canConvert && !convertSigning && !showConvertForm && (
+            <div className="flex justify-end">
+              <Button type="button" onClick={() => setShowConvertForm(true)} disabled={busy}>
+                Turn into order
+              </Button>
+            </div>
+          )}
+
+          {canConvert && !convertSigning && showConvertForm && (
+            <div className="space-y-3 rounded-lg border p-4">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h3 className="font-medium">Turn into order</h3>
+                  <p className="text-sm text-muted-foreground">
+                    Only paid items are included. Payment is full. Stock is not deducted again.
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setShowConvertForm(false)}
+                  disabled={busy}
+                >
+                  Cancel
+                </Button>
+              </div>
+              <div className="space-y-1 text-sm">
+                {paidItems.map((item) => (
+                  <div key={item.id} className="flex justify-between">
+                    <span>
+                      {item.variant_name} × {item.quantity_paid}
+                    </span>
+                    <span>{money(lineAmount(item.quantity_paid, item.unit_price))}</span>
+                  </div>
+                ))}
+                <div className="flex justify-between border-t pt-1 font-medium">
+                  <span>Order total</span>
+                  <span>{money(consignment.amount_paid)}</span>
+                </div>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label>Payment method</Label>
+                  <Select value={convertMethod} onValueChange={(value) => setConvertMethod(value as ConsignmentPaymentMethod)}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Bank, GCash, cash, or cheque" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="BANK_TRANSFER">Bank transfer</SelectItem>
+                      <SelectItem value="GCASH">GCash</SelectItem>
+                      <SelectItem value="CASH">Cash</SelectItem>
+                      <SelectItem value="CHEQUE">Cheque</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                {convertMethod === 'BANK_TRANSFER' && (
+                  <div className="space-y-2">
+                    <Label>Bank</Label>
+                    <Select value={bankType} onValueChange={setBankType}>
+                      <SelectTrigger>
+                        <SelectValue placeholder="Select a bank" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="Unionbank">Unionbank</SelectItem>
+                        <SelectItem value="BPI">BPI</SelectItem>
+                        <SelectItem value="PBCOM">PBCOM</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+              </div>
+              <p className="text-sm text-muted-foreground">{convertHint}</p>
+              <MultiProofPhotoField
+                label="Order payment proof"
+                emptyTitle="Upload order payment proof"
+                recommendedHint="Required"
+                value={convertPhotos}
+                onChange={setConvertPhotos}
+                max={1}
+                enableCamera
+                disabled={busy}
+              />
+              <div className="space-y-2">
+                <Label>Notes</Label>
+                <Textarea value={convertNotes} onChange={(event) => setConvertNotes(event.target.value)} rows={2} />
+              </div>
+              {convertSignature ? (
+                <div className="space-y-2 text-center">
+                  <div className="text-sm text-muted-foreground">Signature saved</div>
+                  <img src={convertSignature} alt="Order signature" className="mx-auto h-24 rounded-md border bg-white" />
+                </div>
+              ) : null}
+              <div className="flex items-center justify-between gap-2">
+                <Button type="button" variant="outline" onClick={startConvert} disabled={busy}>
+                  {convertSignature ? 'Sign again' : 'Sign order'}
+                </Button>
+                <Button type="button" onClick={openConvertConfirm} disabled={busy || !convertSignature}>
+                  Create order
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {convertSigning && (
+            <SignatureCanvas
+              title="Sign the order"
+              description="Saving the signature does not create the order yet."
+              onCancel={() => setConvertSigning(false)}
+              onSave={(dataUrl) => {
+                setConvertSignature(dataUrl);
+                setConvertSigning(false);
+              }}
+            />
+          )}
+
+          {busy && !payConfirm && !confirmClose && !convertConfirm && (
+            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Saving
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={payConfirm}
+        onOpenChange={(open) => {
+          if (busy) return;
+          setPayConfirm(open);
+        }}
+      >
+        <DialogContent className="z-[80] max-w-lg max-h-[90vh] overflow-y-auto" overlayClassName="z-[70]">
+          <DialogHeader>
+            <DialogTitle>Are you sure you want to proceed?</DialogTitle>
+            <DialogDescription>Check this payment before it is recorded.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 text-sm">
+            <div className="text-muted-foreground">
+              {consignment.consignment_number} · {consignment.client_name}
+            </div>
+            <div className="space-y-2 rounded-lg border p-3">
+              {payLines.map((line) => (
+                <div key={line.item.id} className="flex items-center justify-between gap-3">
+                  <div>
+                    <div className="font-medium">{line.item.variant_name}</div>
+                    <div className="text-muted-foreground">
+                      {line.quantity} × {money(line.item.unit_price)}
+                    </div>
+                  </div>
+                  <span>{money(lineAmount(line.quantity, line.item.unit_price))}</span>
+                </div>
+              ))}
+              <div className="flex justify-between border-t pt-2 font-medium">
+                <span>Amount</span>
+                <span>{money(payAmount)}</span>
+              </div>
+            </div>
+            {payNotes ? (
+              <div>
+                <div className="text-muted-foreground">Notes</div>
+                <div>{payNotes}</div>
+              </div>
+            ) : null}
+            {payPhotos[0]?.previewUrl ? (
+              <div className="space-y-1">
+                <div className="text-muted-foreground">Proof of payment</div>
+                <img
+                  src={payPhotos[0].previewUrl}
+                  alt="Proof of payment"
+                  className="max-h-40 w-full rounded-md border bg-muted/30 object-contain"
+                />
+              </div>
+            ) : null}
+            <div className="space-y-1 text-center">
+              <div className="text-muted-foreground">Signature</div>
+              <img src={paySignature} alt="Payment signature" className="mx-auto h-24 rounded-md border bg-white" />
+            </div>
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setPayConfirm(false)} disabled={busy}>
+              Back
+            </Button>
+            <Button type="button" onClick={submitPayment} disabled={busy}>
+              {busy ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Recording payment
+                </>
+              ) : (
+                'Record payment'
+              )}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={convertConfirm}
+        onOpenChange={(open) => {
+          if (busy) return;
+          setConvertConfirm(open);
+        }}
+      >
+        <DialogContent className="z-[80] max-w-lg max-h-[90vh] overflow-y-auto" overlayClassName="z-[70]">
+          <DialogHeader>
+            <DialogTitle>Are you sure you want to proceed?</DialogTitle>
+            <DialogDescription>Check this order before it is created. Stock is not deducted again.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 text-sm">
+            <div className="text-muted-foreground">
+              {consignment.consignment_number} · {consignment.client_name}
+            </div>
+            <div className="space-y-2 rounded-lg border p-3">
+              {paidItems.map((item) => (
+                <div key={item.id} className="flex items-center justify-between gap-3">
+                  <div>
+                    <div className="font-medium">{item.variant_name}</div>
+                    <div className="text-muted-foreground">
+                      {item.quantity_paid} × {money(item.unit_price)}
+                    </div>
+                  </div>
+                  <span>{money(lineAmount(item.quantity_paid, item.unit_price))}</span>
+                </div>
+              ))}
+              <div className="flex justify-between border-t pt-2 font-medium">
+                <span>Order total</span>
+                <span>{money(consignment.amount_paid)}</span>
+              </div>
+            </div>
+            <div>
+              <div className="text-muted-foreground">Payment</div>
+              <div className="font-medium">
+                {convertMethod === 'BANK_TRANSFER'
+                  ? `Bank transfer · ${bankType}`
+                  : convertMethod === 'GCASH'
+                    ? 'GCash'
+                    : convertMethod === 'CASH'
+                      ? 'Cash'
+                      : convertMethod === 'CHEQUE'
+                        ? 'Cheque'
+                        : 'Full'}
+              </div>
+              <p className="mt-1 text-muted-foreground">{convertHint}</p>
+            </div>
+            {convertNotes ? (
+              <div>
+                <div className="text-muted-foreground">Notes</div>
+                <div>{convertNotes}</div>
+              </div>
+            ) : null}
+            {convertPhotos[0]?.previewUrl ? (
+              <div className="space-y-1">
+                <div className="text-muted-foreground">Proof of payment</div>
+                <img
+                  src={convertPhotos[0].previewUrl}
+                  alt="Order payment proof"
+                  className="max-h-40 w-full rounded-md border bg-muted/30 object-contain"
+                />
+              </div>
+            ) : null}
+            <div className="space-y-1 text-center">
+              <div className="text-muted-foreground">Signature</div>
+              <img src={convertSignature} alt="Order signature" className="mx-auto h-24 rounded-md border bg-white" />
+            </div>
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setConvertConfirm(false)} disabled={busy}>
+              Back
+            </Button>
+            <Button type="button" onClick={submitConvert} disabled={busy}>
+              {busy ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Creating order
+                </>
+              ) : (
+                'Create order'
+              )}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog
+        open={confirmClose}
+        onOpenChange={(open) => {
+          if (busy) return;
+          setConfirmClose(open);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Are you sure you want to proceed?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {consignment.quantity_remaining} unpaid pieces go back to {consignment.agent_name}&apos;s inventory.
+              Paid pieces stay out and can still become an order.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={busy}>Keep it open</AlertDialogCancel>
+            <AlertDialogAction onClick={submitClose} disabled={busy}>
+              {busy ? 'Closing consignment' : 'Close and return unpaid stock'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  );
+}
+
+function StoredProofPreview({ url, label }: { url: string; label: string }) {
+  const [fullOpen, setFullOpen] = useState(false);
+  const isPdf = paymentProofPathIsPdf(url);
+
+  return (
+    <>
+      <div className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <Label className="text-xs text-muted-foreground">{label}</Label>
+          {!isPdf ? (
+            <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => setFullOpen(true)}>
+              <Expand className="mr-1 h-3.5 w-3.5" />
+              View full
+            </Button>
+          ) : null}
+        </div>
+        <PaymentProofPreviewContent
+          previewUrl={url}
+          isImage={!isPdf}
+          isPdf={isPdf}
+          alt={label}
+          maxImageHeightClass="max-h-[200px]"
+          onImageClick={!isPdf ? () => setFullOpen(true) : undefined}
+        />
+      </div>
+      <Dialog open={fullOpen} onOpenChange={setFullOpen}>
+        <DialogContent className="max-w-4xl w-[95vw] z-[80]">
+          <DialogHeader>
+            <DialogTitle>{label}</DialogTitle>
+          </DialogHeader>
+          <div className="rounded-md border bg-muted/20 overflow-auto max-h-[80vh] flex items-center justify-center p-2">
+            <img src={url} alt={label} className="max-w-full max-h-[75vh] w-auto h-auto object-contain" />
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
