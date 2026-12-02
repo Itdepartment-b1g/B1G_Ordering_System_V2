@@ -1,4 +1,5 @@
 import { getStandardAccountReturnEvidenceSignedUrl } from './uploadStandardAccountReturnEvidence';
+import { parseReturnStockKind, returnStockKindLabel } from '../saReturnStockKind';
 
 export type StandardAccountReturnPdfLine = {
   brandName?: string | null;
@@ -124,7 +125,7 @@ function statusLabel(status: string | null | undefined): string {
 }
 
 function returnTypeLabel(returnType: string | null | undefined): string {
-  return returnType === 'item_disposal' ? 'For Disposal' : 'Stock Return';
+  return returnStockKindLabel(parseReturnStockKind(returnType));
 }
 
 function detailValue(value: string | null | undefined): string {
