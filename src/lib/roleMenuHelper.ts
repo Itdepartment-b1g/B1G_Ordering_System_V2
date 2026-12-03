@@ -124,6 +124,7 @@ const financeMenuItems: MenuItem[] = [
   { title: 'Finance', url: '/finance-section', description: 'Access to all finance tools and reports.', hasSubmenu: true, submenu: [
     { title: 'Finance Page', url: '/finance', description: 'Main finance dashboard including charts and KPIs.' },
     { title: 'Order List', url: '/orders', description: 'List of all customer orders for reconciliation and review.' },
+    { title: 'Consignments', url: '/consignments', description: 'View Standard Accounts consignments. Finance access is view and print only.' },
     { title: 'Cash Deposits', url: '/inventory/cash-deposits', description: 'Verify and track deposits against orders and remittances.' },
     { title: 'Physical Count', url: '/inventory/physical-count', description: 'View warehouse physical count history and variances (view-only).' },
   ]},
@@ -138,6 +139,7 @@ const accountingMenuItems: MenuItem[] = [
   { title: 'Finance', url: '/finance-section', description: 'View finance tools (read-only).', hasSubmenu: true, submenu: [
     { title: 'Finance Page', url: '/finance', description: 'Revenue and deposit summaries.' },
     { title: 'Order List', url: '/orders', description: 'View orders without approval actions.' },
+    { title: 'Consignments', url: '/consignments', description: 'View Standard Accounts consignments. Accounting access is view and print only.' },
     { title: 'Cash Deposits', url: '/inventory/cash-deposits', description: 'Track cash and cheque deposits.' },
     { title: 'Physical Count', url: '/inventory/physical-count', description: 'Count warehouse stock by batch and lot; sign to confirm; records physical vs system qty.' },
   ]},

@@ -441,6 +441,7 @@ const financeMenuItems: MenuItem[] = [
     submenu: [
       { title: 'Finance Page', url: '/finance', icon: DollarSign },
       { title: 'Order List', url: '/orders', icon: ShoppingCart },
+      { title: 'Consignments', url: '/consignments', icon: HandCoins },
       { title: 'Client Refunds', url: '/finance/refunds', icon: BanknoteIcon },
       { title: 'Cash Deposits', url: '/inventory/cash-deposits', icon: BanknoteIcon },
       { title: 'Payment Settings', url: '/finance/payment-settings', icon: CreditCard },
@@ -464,6 +465,7 @@ const accountingMenuItems: MenuItem[] = [
     submenu: [
       { title: 'Finance Page', url: '/finance', icon: DollarSign },
       { title: 'Order List', url: '/orders', icon: ShoppingCart },
+      { title: 'Consignments', url: '/consignments', icon: HandCoins },
       { title: 'Client Refunds', url: '/finance/refunds', icon: BanknoteIcon },
       { title: 'Cash Deposits', url: '/inventory/cash-deposits', icon: BanknoteIcon },
       { title: 'Physical Count', url: '/inventory/physical-count', icon: ClipboardCheck },

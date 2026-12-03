@@ -337,7 +337,7 @@ const App = () => (
                     <Route path="/my-clients" element={<ProtectedRoute><MyClientsPage /></ProtectedRoute>} />
                     <Route path="/my-teams" element={<ProtectedRoute allowedRoles={['team_leader']}><MyTeamsPage /></ProtectedRoute>} />
                     <Route path="/my-orders" element={<ProtectedRoute><MyOrdersPage /></ProtectedRoute>} />
-                    <Route path="/consignments" element={<ProtectedRoute allowedRoles={['mobile_sales', 'sales_agent', 'team_leader', 'super_admin']}><ConsignmentsPage /></ProtectedRoute>} />
+                    <Route path="/consignments" element={<ProtectedRoute allowedRoles={['mobile_sales', 'sales_agent', 'team_leader', 'super_admin', 'finance', 'accounting']}><ConsignmentsPage /></ProtectedRoute>} />
                     <Route path="/client-order-returns" element={<ProtectedRoute><ClientOrderReturnsPage /></ProtectedRoute>} />
                     <Route path="/client-order-returns/cr/:returnId" element={<ProtectedRoute><ClientOrderReturnDetailPage /></ProtectedRoute>} />
                     <Route path="/client-order-returns/rl/:handoverId" element={<ProtectedRoute><ReturnLeaderDetailPage /></ProtectedRoute>} />
