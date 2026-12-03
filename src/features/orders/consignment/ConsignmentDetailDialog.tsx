@@ -380,18 +380,25 @@ export function ConsignmentDetailDialog({ consignment, onOpenChange, onChanged }
             </DialogDescription>
           </DialogHeader>
 
-          <div className="flex flex-wrap justify-end gap-2">
+          <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap sm:justify-end">
             <Button
               type="button"
               variant="outline"
+              className="w-full sm:w-auto"
               onClick={() => generateAndOpenConsignmentPrint(consignment)}
               disabled={busy}
             >
-              <Printer className="mr-2 h-4 w-4" />
+              <Printer className="mr-2 h-4 w-4 shrink-0" />
               Print consignment
             </Button>
             {canClose ? (
-              <Button type="button" variant="outline" onClick={() => setConfirmClose(true)} disabled={busy}>
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full sm:w-auto"
+                onClick={() => setConfirmClose(true)}
+                disabled={busy}
+              >
                 Close and return unpaid stock
               </Button>
             ) : null}
@@ -417,7 +424,7 @@ export function ConsignmentDetailDialog({ consignment, onOpenChange, onChanged }
             </p>
           )}
 
-          <div className="grid gap-3 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {[
               { label: 'Floated', value: String(consignment.quantity_floated) },
               { label: 'Paid quantity', value: String(consignment.quantity_paid) },
@@ -428,9 +435,9 @@ export function ConsignmentDetailDialog({ consignment, onOpenChange, onChanged }
               { label: 'Balance left', value: money(consignment.amount_remaining) },
             ].map((stat) => (
               <Card key={stat.label}>
-                <CardContent className="p-4">
+                <CardContent className="p-3 sm:p-4">
                   <p className="text-xs text-muted-foreground">{stat.label}</p>
-                  <p className="mt-1 text-xl font-semibold">{stat.value}</p>
+                  <p className="mt-1 text-lg sm:text-xl font-semibold break-words">{stat.value}</p>
                 </CardContent>
               </Card>
             ))}

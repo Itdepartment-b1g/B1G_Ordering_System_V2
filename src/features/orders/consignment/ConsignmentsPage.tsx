@@ -27,12 +27,15 @@ import {
   type TableSortCycleState,
 } from '@/features/shared/utils/tableSortCycle';
 import { getDateRangeFromPreset, isDateInRange } from '@/lib/dateRangePresets';
-import { Clock, Eye, Filter, MoreVertical, Plus, Search } from 'lucide-react';
+import { supabase } from '@/lib/supabase';
+import { Clock, Eye, Filter, MoreVertical, Plus, Search, Users } from 'lucide-react';
 import { fetchCompanyAccountType, fetchConsignments, money } from './consignmentApi';
 import { CreateConsignmentDialog } from './CreateConsignmentDialog';
 import { ConsignmentDetailDialog } from './ConsignmentDetailDialog';
 import { ConsignmentTimelineDialog } from './ConsignmentTimelineDialog';
 import type { ConsignmentOrder, ConsignmentStatus } from './types';
+
+type OwnershipFilter = 'all' | 'mine' | 'team';
 
 const STATUS_LABEL: Record<ConsignmentStatus, string> = {
   open: 'Open',
@@ -82,11 +85,14 @@ export default function ConsignmentsPage() {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<ConsignmentStatus | 'all'>('all');
+  const [ownershipFilter, setOwnershipFilter] = useState<OwnershipFilter>('all');
   const [dateRangeFilter, setDateRangeFilter] = useState<DateRangeFilterValue>(ALL_TIME_DATE_RANGE);
   const [sortState, setSortState] = useState<TableSortCycleState<SortKey>>(createInitialTableSortCycle);
   const [createOpen, setCreateOpen] = useState(false);
   const [selected, setSelected] = useState<ConsignmentOrder | null>(null);
   const [timeline, setTimeline] = useState<ConsignmentOrder | null>(null);
+
+  const isTeamLeader = user?.role === 'team_leader';
 
   const companyQuery = useQuery({
     queryKey: ['company-account-type', user?.company_id],
@@ -106,6 +112,24 @@ export default function ConsignmentsPage() {
     queryFn: fetchConsignments,
   });
 
+  const teamMembersQuery = useQuery({
+    queryKey: ['consignment-team-members', user?.id],
+    enabled: !!user?.id && isTeamLeader && isStandard,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('leader_teams')
+        .select('agent_id')
+        .eq('leader_id', user!.id);
+      if (error) throw new Error(error.message);
+      return (data || []).map((row) => row.agent_id as string);
+    },
+  });
+
+  const teamMemberIds = useMemo(
+    () => new Set(teamMembersQuery.data || []),
+    [teamMembersQuery.data]
+  );
+
   const dateRange = useMemo(
     () => getDateRangeFromPreset(dateRangeFilter.preset, dateRangeFilter.customStart, dateRangeFilter.customEnd),
     [dateRangeFilter]
@@ -114,6 +138,10 @@ export default function ConsignmentsPage() {
   const rows = useMemo(() => {
     const needle = search.trim().toLowerCase();
     const filtered = (listQuery.data || []).filter((row) => {
+      if (isTeamLeader && ownershipFilter === 'mine' && row.agent_id !== user?.id) return false;
+      if (isTeamLeader && ownershipFilter === 'team') {
+        if (row.agent_id === user?.id || !teamMemberIds.has(row.agent_id)) return false;
+      }
       if (status !== 'all' && row.status !== status) return false;
       if ((dateRange.start || dateRange.end) && !isDateInRange(row.order_date, dateRange.start, dateRange.end)) {
         return false;
@@ -128,7 +156,17 @@ export default function ConsignmentsPage() {
     const { key, direction } = resolveTableSortDirection(sortState, 'date', 'desc');
     const sign = direction === 'asc' ? 1 : -1;
     return [...filtered].sort((a, b) => compareRows(a, b, key) * sign);
-  }, [listQuery.data, search, status, dateRange, sortState]);
+  }, [
+    listQuery.data,
+    search,
+    status,
+    ownershipFilter,
+    isTeamLeader,
+    user?.id,
+    teamMemberIds,
+    dateRange,
+    sortState,
+  ]);
 
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ['consignments', user?.company_id, user?.id] });
@@ -179,6 +217,24 @@ export default function ConsignmentsPage() {
                 onChange={setDateRangeFilter}
                 triggerClassName="w-full md:w-[220px] justify-between h-10 shrink-0"
               />
+              {isTeamLeader && (
+                <Select
+                  value={ownershipFilter}
+                  onValueChange={(value) => setOwnershipFilter(value as OwnershipFilter)}
+                >
+                  <SelectTrigger className="w-full md:w-[180px] shrink-0">
+                    <div className="flex items-center gap-2">
+                      <Users className="h-4 w-4 text-muted-foreground" />
+                      <SelectValue placeholder="Owner" />
+                    </div>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All</SelectItem>
+                    <SelectItem value="mine">Mine</SelectItem>
+                    <SelectItem value="team">Team</SelectItem>
+                  </SelectContent>
+                </Select>
+              )}
               <Select value={status} onValueChange={(value) => setStatus(value as ConsignmentStatus | 'all')}>
                 <SelectTrigger className="w-full md:w-[200px] shrink-0">
                   <div className="flex items-center gap-2">
@@ -187,7 +243,7 @@ export default function ConsignmentsPage() {
                   </div>
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">All</SelectItem>
+                  <SelectItem value="all">All statuses</SelectItem>
                   <SelectItem value="open">Open</SelectItem>
                   <SelectItem value="partial">Partial</SelectItem>
                   <SelectItem value="settled">Settled</SelectItem>
@@ -205,7 +261,7 @@ export default function ConsignmentsPage() {
                 {listQuery.error instanceof Error ? listQuery.error.message : 'Could not load consignments'}
               </p>
             ) : rows.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No consignments match these filters.</p>
+              <p className="text-sm text-muted-foreground text-center">No consignments match these filters.</p>
             ) : (
               <>
                 <div className="md:hidden space-y-2">
