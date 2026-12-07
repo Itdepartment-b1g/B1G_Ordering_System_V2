@@ -212,7 +212,10 @@ export function ConsignmentSummaryDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto" onOpenAutoFocus={(event) => event.preventDefault()}>
+      <DialogContent
+        className="max-h-[92vh] w-[calc(100vw-1rem)] max-w-4xl overflow-y-auto p-4 sm:p-6 [&>*]:min-w-0"
+        onOpenAutoFocus={(event) => event.preventDefault()}
+      >
         <DialogHeader>
           <DialogTitle>Consignment summary</DialogTitle>
           <DialogDescription>
@@ -223,14 +226,14 @@ export function ConsignmentSummaryDialog({
 
         {applied && summary ? (
           <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2 text-sm">
-                <Badge variant="secondary">{applied.personLabel}</Badge>
-                <Badge variant="secondary">{applied.dateLabel}</Badge>
-                <Badge variant="secondary">{applied.clientLabel}</Badge>
-                <Badge variant="secondary">{applied.statusLabel}</Badge>
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+              <div className="flex flex-wrap items-center gap-1.5 text-sm">
+                <Badge variant="secondary" className="max-w-full whitespace-normal break-words">{applied.personLabel}</Badge>
+                <Badge variant="secondary" className="max-w-full whitespace-normal break-words">{applied.dateLabel}</Badge>
+                <Badge variant="secondary" className="max-w-full whitespace-normal break-words">{applied.clientLabel}</Badge>
+                <Badge variant="secondary" className="max-w-full whitespace-normal break-words">{applied.statusLabel}</Badge>
               </div>
-              <div className="flex gap-2">
+              <div className="grid grid-cols-2 gap-2 sm:flex">
                 <Button type="button" variant="outline" onClick={() => setApplied(null)}>
                   Change filters
                 </Button>
@@ -239,7 +242,7 @@ export function ConsignmentSummaryDialog({
                   onClick={() => generateAndOpenConsignmentSummaryPrint(summary, applied)}
                   disabled={summary.brands.length === 0}
                 >
-                  <Printer className="mr-2 h-4 w-4" />
+                  <Printer className="mr-2 h-4 w-4 shrink-0" />
                   Print summary
                 </Button>
               </div>
@@ -283,7 +286,7 @@ export function ConsignmentSummaryDialog({
                 {summary.clients.length > 1 ? (
                   <div className="space-y-2">
                     <h3 className="text-sm font-medium">By client</h3>
-                    <Accordion type="single" collapsible className="rounded-lg border px-4">
+                    <Accordion type="single" collapsible className="rounded-lg border px-3 sm:px-4">
                       {summary.clients.map((client) => (
                         <AccordionItem key={client.clientId} value={client.clientId}>
                           <AccordionTrigger className="hover:no-underline">
@@ -399,7 +402,7 @@ export function ConsignmentSummaryDialog({
               reorder on its own date. Paid, left and returned show their current status.
             </p>
 
-            <div className="flex justify-end gap-2">
+            <div className="grid grid-cols-2 gap-2 sm:flex sm:justify-end">
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
                 Cancel
               </Button>
@@ -440,9 +443,9 @@ function OverviewCards({
   ];
   const ring = (metric: Metric) => (active === metric ? 'ring-2 ring-primary' : 'hover:bg-muted/40');
   return (
-    <div className={`grid grid-cols-2 gap-3 ${consignmentCount != null ? 'sm:grid-cols-5' : 'sm:grid-cols-4'}`}>
+    <div className={`grid grid-cols-2 gap-2 sm:gap-3 ${consignmentCount != null ? 'sm:grid-cols-5' : 'sm:grid-cols-4'}`}>
       {consignmentCount != null ? (
-        <button type="button" className="text-left" onClick={() => onSelect('consignments')}>
+        <button type="button" className="col-span-2 text-left sm:col-span-1" onClick={() => onSelect('consignments')}>
           <Card className={`h-full transition-colors ${ring('consignments')}`}>
             <CardContent className="p-3">
               <p className="text-xs text-muted-foreground">Consignments</p>
@@ -561,7 +564,45 @@ function BrandSection({ brand }: { brand: SummaryBrand }) {
           <span className="rounded-full border bg-background px-2 py-0.5 font-medium">{money(totals.floatedValue)}</span>
         </div>
       </div>
-      <div className="overflow-x-auto">
+      <ul className="divide-y sm:hidden">
+        {brand.lines.map((line) => (
+          <li key={line.variantId} className="px-3 py-2 text-sm">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="min-w-0 break-words font-medium leading-tight">{line.variantName}</span>
+              {typeLabel(line.variantType) ? (
+                <span className="shrink-0 text-xs text-muted-foreground">{typeLabel(line.variantType)}</span>
+              ) : null}
+            </div>
+            <div className="mt-1.5 grid grid-cols-4 gap-1.5 text-center">
+              <div className="rounded-md bg-muted/50 py-1">
+                <div className="text-[10px] uppercase text-muted-foreground">Consigned</div>
+                <div className="font-semibold tabular-nums">{line.floated}</div>
+              </div>
+              <div className="rounded-md bg-emerald-50 py-1">
+                <div className="text-[10px] uppercase text-muted-foreground">Paid</div>
+                <div className="font-semibold tabular-nums text-emerald-700">{line.paid}</div>
+              </div>
+              <div className="rounded-md bg-amber-50 py-1">
+                <div className="text-[10px] uppercase text-muted-foreground">Left</div>
+                <div className="font-semibold tabular-nums text-amber-800">{line.left}</div>
+              </div>
+              <div className="rounded-md bg-sky-50 py-1">
+                <div className="text-[10px] uppercase text-muted-foreground">Returned</div>
+                <div className="font-semibold tabular-nums text-sky-700">{line.returned}</div>
+              </div>
+            </div>
+            <div className="mt-1.5 flex justify-between text-xs tabular-nums text-muted-foreground">
+              <span>
+                Consigned <span className="font-semibold text-foreground">{money(line.floatedValue)}</span>
+              </span>
+              <span>
+                Paid <span className="font-semibold text-emerald-700">{money(line.paidValue)}</span>
+              </span>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <div className="hidden overflow-x-auto sm:block">
         <table className="w-full min-w-[760px] table-fixed text-sm">
           <colgroup>
             <col />
