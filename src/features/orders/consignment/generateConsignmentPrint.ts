@@ -12,7 +12,7 @@ const STATUS_LABEL: Record<ConsignmentStatus, string> = {
   closed: 'Closed',
 };
 
-function escapeHtml(value: unknown): string {
+export function escapeHtml(value: unknown): string {
   if (value == null) return '';
   return String(value)
     .replace(/&/g, '&amp;')
@@ -22,12 +22,12 @@ function escapeHtml(value: unknown): string {
     .replace(/'/g, '&#39;');
 }
 
-function fmtQty(n: number | null | undefined): string {
+export function fmtQty(n: number | null | undefined): string {
   const v = Number.isFinite(Number(n)) ? Number(n) : 0;
   return v.toLocaleString(undefined, { maximumFractionDigits: 0 });
 }
 
-function fmtMoney(n: number | null | undefined): string {
+export function fmtMoney(n: number | null | undefined): string {
   const v = Number.isFinite(Number(n)) ? Number(n) : 0;
   return `₱${v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
@@ -46,7 +46,7 @@ function formatDate(value: string | null | undefined): string {
   }
 }
 
-function formatDateTime(value: string | null | undefined): string {
+export function formatDateTime(value: string | null | undefined): string {
   if (!value?.trim()) return '—';
   try {
     return new Date(value).toLocaleString(undefined, {
@@ -139,7 +139,7 @@ function buildPaymentOrdersHtml(consignment: ConsignmentOrder): string {
     </div>`;
 }
 
-function openPrintableHtml(html: string): void {
+export function openPrintableHtml(html: string): void {
   const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -161,7 +161,7 @@ function detailField(label: string, valueHtml: string): string {
       </div>`;
 }
 
-function sharedStyles(): string {
+export function sharedStyles(): string {
   return `
   :root { color-scheme: light; }
   * { box-sizing: border-box; }

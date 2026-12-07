@@ -28,11 +28,12 @@ import {
 } from '@/features/shared/utils/tableSortCycle';
 import { getDateRangeFromPreset, isDateInRange } from '@/lib/dateRangePresets';
 import { supabase } from '@/lib/supabase';
-import { Clock, Eye, Filter, MoreVertical, Plus, Search, Users } from 'lucide-react';
+import { Clock, Eye, FileBarChart, Filter, MoreVertical, Plus, Search, Users } from 'lucide-react';
 import { fetchCompanyAccountType, fetchConsignments, money } from './consignmentApi';
 import { CreateConsignmentDialog } from './CreateConsignmentDialog';
 import { ConsignmentDetailDialog } from './ConsignmentDetailDialog';
 import { ConsignmentTimelineDialog } from './ConsignmentTimelineDialog';
+import { ConsignmentSummaryDialog } from './ConsignmentSummaryDialog';
 import { pendingConsignmentPayment, type ConsignmentOrder, type ConsignmentStatus } from './types';
 
 type OwnershipFilter = 'all' | 'mine' | 'team';
@@ -88,6 +89,7 @@ export default function ConsignmentsPage() {
   const [dateRangeFilter, setDateRangeFilter] = useState<DateRangeFilterValue>(ALL_TIME_DATE_RANGE);
   const [sortState, setSortState] = useState<TableSortCycleState<SortKey>>(createInitialTableSortCycle);
   const [createOpen, setCreateOpen] = useState(false);
+  const [summaryOpen, setSummaryOpen] = useState(false);
   const [selected, setSelected] = useState<ConsignmentOrder | null>(null);
   const [timeline, setTimeline] = useState<ConsignmentOrder | null>(null);
 
@@ -104,6 +106,13 @@ export default function ConsignmentsPage() {
     isStandard &&
     !impersonatedCompany &&
     (user?.role === 'mobile_sales' || user?.role === 'sales_agent' || user?.role === 'team_leader');
+
+  const canSummarize =
+    isStandard &&
+    (user?.role === 'super_admin' ||
+      user?.role === 'team_leader' ||
+      user?.role === 'mobile_sales' ||
+      user?.role === 'sales_agent');
 
   const listQuery = useQuery({
     queryKey: ['consignments', user?.company_id, user?.id],
@@ -179,15 +188,24 @@ export default function ConsignmentsPage() {
         <div>
           <h1 className="text-2xl font-semibold">Consignments</h1>
           <p className="text-sm text-muted-foreground">
-            Floating stock the client still owes. It becomes an order after it is settled, or after unpaid stock is returned.
+            Floating stock the client still owes. Each payment becomes an order, and unpaid stock returns to the agent
+            when the consignment is closed.
           </p>
         </div>
-        {canCreate && (
-          <Button onClick={() => setCreateOpen(true)}>
-            <Plus className="mr-2 h-4 w-4" />
-            New consignment
-          </Button>
-        )}
+        <div className="flex flex-wrap gap-2">
+          {canSummarize && (
+            <Button variant="outline" onClick={() => setSummaryOpen(true)}>
+              <FileBarChart className="mr-2 h-4 w-4" />
+              Generate summary
+            </Button>
+          )}
+          {canCreate && (
+            <Button onClick={() => setCreateOpen(true)}>
+              <Plus className="mr-2 h-4 w-4" />
+              New consignment
+            </Button>
+          )}
+        </div>
       </div>
 
       {companyQuery.isLoading ? (
@@ -425,6 +443,12 @@ export default function ConsignmentsPage() {
       )}
 
       <CreateConsignmentDialog open={createOpen} onOpenChange={setCreateOpen} onCreated={refresh} />
+      <ConsignmentSummaryDialog
+        open={summaryOpen}
+        onOpenChange={setSummaryOpen}
+        consignments={listQuery.data || []}
+        onOpenConsignment={(row) => setSelected(row)}
+      />
       <ConsignmentDetailDialog
         consignment={
           selected ? (listQuery.data || []).find((row) => row.id === selected.id) || selected : null
