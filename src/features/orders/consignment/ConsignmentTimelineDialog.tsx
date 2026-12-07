@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { CheckCircle2, ChevronDown, Clock, Expand, HandCoins, Printer, ShoppingCart } from 'lucide-react';
+import { CheckCircle2, ChevronDown, Clock, Expand, HandCoins, Printer, RefreshCw, ShoppingCart } from 'lucide-react';
 import { useAuth } from '@/features/auth';
 import { PaymentProofPreviewContent } from '@/features/key-accounts/components/KeyAccountPaymentProofPreview';
 import { paymentProofPathIsPdf } from '@/features/key-accounts/kaPaymentProofUpload';
@@ -22,7 +22,7 @@ import {
 } from './generateConsignmentPrint';
 import type { ConsignmentOrder } from './types';
 
-type Tone = 'neutral' | 'success' | 'warning' | 'order';
+type Tone = 'neutral' | 'success' | 'warning' | 'order' | 'reorder';
 
 type TimelineEvent = {
   id: string;
@@ -41,6 +41,7 @@ const TONE_CLASS: Record<Tone, { wrap: string; rail: string }> = {
   success: { wrap: 'border-emerald-200 bg-emerald-50 text-emerald-700', rail: 'bg-emerald-200' },
   warning: { wrap: 'border-amber-200 bg-amber-50 text-amber-700', rail: 'bg-amber-200' },
   order: { wrap: 'border-violet-200 bg-violet-50 text-violet-700', rail: 'bg-violet-200' },
+  reorder: { wrap: 'border-sky-200 bg-sky-50 text-sky-700', rail: 'bg-sky-200' },
 };
 
 function formatWhen(iso: string): string {
@@ -55,7 +56,24 @@ function formatWhen(iso: string): string {
   });
 }
 
+function pricingLabel(strategy: string): string {
+  return strategy === 'dsp' ? 'DSP' : strategy === 'special' ? 'Special' : 'RSP';
+}
+
+function batchItemLines(consignment: ConsignmentOrder, batchId: string): string {
+  return consignment.items
+    .filter((item) => item.batch_id === batchId)
+    .map(
+      (item) =>
+        `${item.variant_name} × ${item.quantity_floated} @ ${money(item.unit_price)} = ${money(
+          item.quantity_floated * item.unit_price
+        )}`
+    )
+    .join('\n');
+}
+
 function buildEvents(consignment: ConsignmentOrder): TimelineEvent[] {
+  const firstBatch = consignment.batches.find((batch) => batch.batch_number === 1);
   const events: TimelineEvent[] = [
     {
       id: 'created',
@@ -65,22 +83,54 @@ function buildEvents(consignment: ConsignmentOrder): TimelineEvent[] {
       rows: [
         { label: 'Client', value: consignment.client_name },
         { label: 'Created by', value: consignment.agent_name },
-        { label: 'Floated', value: `${consignment.quantity_floated} pcs · ${money(consignment.amount_total)}` },
         {
-          label: 'Pricing',
-          value:
-            consignment.pricing_strategy === 'dsp'
-              ? 'DSP'
-              : consignment.pricing_strategy === 'special'
-                ? 'Special'
-                : 'RSP',
+          label: 'Floated',
+          value: firstBatch
+            ? `${firstBatch.quantity_total} pcs · ${money(firstBatch.amount_total)}`
+            : `${consignment.quantity_floated} pcs · ${money(consignment.amount_total)}`,
         },
+        ...(firstBatch ? [{ label: 'Items', value: batchItemLines(consignment, firstBatch.id) }] : []),
+        { label: 'Pricing', value: pricingLabel(consignment.pricing_strategy) },
       ],
       signatureUrl: consignment.signature_url,
     },
   ];
 
+  consignment.batches
+    .filter((batch) => batch.batch_number > 1)
+    .forEach((batch) => {
+      events.push({
+        id: `batch-${batch.id}`,
+        at: batch.created_at,
+        title: `Reorder ${batch.batch_number - 1}`,
+        tone: 'reorder',
+        rows: [
+          { label: 'Quantity', value: `${batch.quantity_total} pcs` },
+          { label: 'Total', value: money(batch.amount_total) },
+          { label: 'Items and prices', value: batchItemLines(consignment, batch.id) },
+          { label: 'Pricing', value: pricingLabel(batch.pricing_strategy) },
+          { label: 'Added by', value: batch.created_by_name },
+          ...(batch.notes ? [{ label: 'Notes', value: batch.notes }] : []),
+        ],
+        signatureUrl: batch.signature_url,
+      });
+    });
+
   consignment.payments.forEach((payment, index) => {
+    if (payment.converted_at && payment.client_order_number) {
+      events.push({
+        id: `order-${payment.id}`,
+        at: payment.converted_at,
+        title: `Payment ${index + 1} turned into an order`,
+        tone: 'order',
+        orderNumber: payment.client_order_number,
+        rows: [
+          { label: 'Order', value: payment.client_order_number },
+          { label: 'Amount', value: money(payment.amount) },
+          { label: 'Stock', value: 'Not deducted again' },
+        ],
+      });
+    }
     const lines = payment.lines
       .map((line) => {
         const item = consignment.items.find((entry) => entry.id === line.consignment_order_item_id);
@@ -110,10 +160,6 @@ function buildEvents(consignment: ConsignmentOrder): TimelineEvent[] {
       .filter((item) => item.quantity_returned > 0)
       .map((item) => `${item.variant_name} × ${item.quantity_returned}`)
       .join(', ');
-    const readyLines = consignment.items
-      .filter((item) => item.quantity_paid > 0)
-      .map((item) => `${item.variant_name} × ${item.quantity_paid}`)
-      .join(', ');
     events.push({
       id: 'closed',
       at: consignment.closed_at,
@@ -122,31 +168,12 @@ function buildEvents(consignment: ConsignmentOrder): TimelineEvent[] {
       rows: [
         {
           label: 'Returned to inventory',
-          value: returnedLines || `${consignment.quantity_returned || 0} pcs`,
-        },
-        {
-          label: 'Ready for order',
           value:
-            consignment.quantity_paid > 0
-              ? readyLines || `${consignment.quantity_paid} pcs · ${money(consignment.amount_paid)}`
-              : 'Nothing left to convert',
+            consignment.quantity_returned > 0
+              ? returnedLines || `${consignment.quantity_returned} pcs`
+              : 'Nothing was left to return',
         },
-      ],
-    });
-  }
-
-  if (consignment.converted_at) {
-    const orderNumber = consignment.order_number || consignment.client_order_number || '';
-    events.push({
-      id: 'converted',
-      at: consignment.converted_at,
-      title: 'Converted to an order',
-      tone: 'order',
-      orderNumber: orderNumber || null,
-      rows: [
-        { label: 'Order', value: orderNumber || 'Created' },
-        { label: 'Paid quantity', value: `${consignment.quantity_paid} pcs · ${money(consignment.amount_paid)}` },
-        { label: 'Stock', value: 'Not deducted again' },
+        { label: 'Paid', value: `${consignment.quantity_paid} pcs · ${money(consignment.amount_paid)}` },
       ],
     });
   }
@@ -156,6 +183,7 @@ function buildEvents(consignment: ConsignmentOrder): TimelineEvent[] {
 
 function EventIcon({ tone }: { tone: Tone }) {
   if (tone === 'order') return <ShoppingCart className="h-3.5 w-3.5" />;
+  if (tone === 'reorder') return <RefreshCw className="h-3.5 w-3.5" />;
   if (tone === 'success') return <CheckCircle2 className="h-3.5 w-3.5" />;
   return <Clock className="h-3.5 w-3.5" />;
 }
@@ -247,7 +275,9 @@ export function ConsignmentTimelineDialog({ consignment, onOpenChange }: Consign
                                   {row.value}
                                 </button>
                               ) : (
-                                <div className="font-medium text-foreground break-words">{row.value}</div>
+                                <div className="font-medium text-foreground break-words whitespace-pre-line">
+                                  {row.value}
+                                </div>
                               )}
                             </div>
                           ))}

@@ -22,7 +22,7 @@ import {
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/features/auth';
 import { useAgentInventory } from '@/features/inventory/hooks';
-import { Expand, Loader2, Printer } from 'lucide-react';
+import { Expand, Loader2, Printer, RefreshCw } from 'lucide-react';
 import {
   generateAndOpenConsignmentPaymentPrint,
   generateAndOpenConsignmentPrint,
@@ -36,21 +36,21 @@ import {
 import { paymentProofPathIsPdf } from '@/features/key-accounts/kaPaymentProofUpload';
 import {
   closeConsignment,
-  convertConsignment,
+  convertConsignmentPayment,
   lineAmount,
   money,
   recordConsignmentPayment,
   uploadConsignmentFile,
   uploadConsignmentSignature,
 } from './consignmentApi';
-import type { ConsignmentOrder, ConsignmentPaymentMethod } from './types';
+import { ReorderConsignmentDialog } from './ReorderConsignmentDialog';
+import { pendingConsignmentPayment, type ConsignmentOrder, type ConsignmentPaymentMethod } from './types';
 
 const STATUS_LABEL: Record<ConsignmentOrder['status'], string> = {
   open: 'Open',
   partial: 'Partial',
   settled: 'Settled',
   closed: 'Closed',
-  converted: 'Converted',
 };
 
 interface ConsignmentDetailDialogProps {
@@ -79,6 +79,7 @@ export function ConsignmentDetailDialog({ consignment, onOpenChange, onChanged }
   const [convertConfirm, setConvertConfirm] = useState(false);
   const [showConvertForm, setShowConvertForm] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
+  const [showReorder, setShowReorder] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const canManage =
@@ -127,22 +128,40 @@ export function ConsignmentDetailDialog({ consignment, onOpenChange, onChanged }
     setConvertSigning(false);
     setConvertConfirm(false);
     setShowConvertForm(false);
+    setShowReorder(false);
   }, [consignment?.id]);
 
   if (!consignment) return null;
 
-  const canPay = canManage && (consignment.status === 'open' || consignment.status === 'partial');
-  const canClose = canPay && consignment.quantity_remaining > 0;
-  const canConvert =
+  const isActive = consignment.status !== 'closed';
+  const pendingPayment = pendingConsignmentPayment(consignment);
+  const pendingPaymentNo = pendingPayment
+    ? consignment.payments.findIndex((payment) => payment.id === pendingPayment.id) + 1
+    : 0;
+  const pendingPaymentLines = pendingPayment
+    ? pendingPayment.lines.map((line) => ({
+        line,
+        item: consignment.items.find((entry) => entry.id === line.consignment_order_item_id),
+      }))
+    : [];
+  const isCreator = canManage && consignment.created_by === user?.id;
+  const canPay =
     canManage &&
-    (consignment.status === 'settled' || (consignment.status === 'closed' && consignment.quantity_paid > 0));
-  const paidItems = consignment.items.filter((item) => item.quantity_paid > 0);
+    !pendingPayment &&
+    (consignment.status === 'open' || consignment.status === 'partial');
+  const canConvert = canManage && !!pendingPayment && isActive;
+  const canReorder = isCreator && isActive;
+  const canClose = isCreator && isActive && !pendingPayment;
   const returnedItems = consignment.items.filter((item) => item.quantity_returned > 0);
   const showReturnedColumn =
-    consignment.status === 'closed' ||
-    consignment.status === 'converted' ||
-    returnedItems.length > 0 ||
-    consignment.quantity_returned > 0;
+    consignment.status === 'closed' || returnedItems.length > 0 || consignment.quantity_returned > 0;
+  const batchNumberById = new Map(consignment.batches.map((batch) => [batch.id, batch.batch_number]));
+  const hasReorders = consignment.batches.some((batch) => batch.batch_number > 1);
+  const batchLabel = (batchId: string) => {
+    const number = batchNumberById.get(batchId) ?? 1;
+    return number > 1 ? `Reorder ${number - 1}` : 'Initial';
+  };
+  const closeReturnsStock = consignment.quantity_remaining > 0;
 
   const resetPay = () => {
     setPayQty({});
@@ -239,7 +258,10 @@ export function ConsignmentDetailDialog({ consignment, onOpenChange, onChanged }
     try {
       await closeConsignment(consignment.id);
       await refreshInventory();
-      toast({ title: 'Consignment closed', description: 'Unpaid quantity is back in inventory.' });
+      toast({
+        title: 'Consignment closed',
+        description: closeReturnsStock ? 'Unpaid quantity is back in inventory.' : 'Nothing was left to return.',
+      });
       setConfirmClose(false);
       onChanged();
     } catch (error) {
@@ -290,7 +312,7 @@ export function ConsignmentDetailDialog({ consignment, onOpenChange, onChanged }
   };
 
   const submitConvert = async () => {
-    if (!user?.company_id || !convertFile || !convertMethod || !convertSignature || busy) return;
+    if (!user?.company_id || !pendingPayment || !convertFile || !convertMethod || !convertSignature || busy) return;
     setBusy(true);
     try {
       const proofUrl = await uploadConsignmentFile(
@@ -301,8 +323,8 @@ export function ConsignmentDetailDialog({ consignment, onOpenChange, onChanged }
         convertFile.type || 'image/jpeg'
       );
       const signatureUrl = await uploadConsignmentSignature(user.company_id, convertSignature);
-      const result = await convertConsignment({
-        consignmentId: consignment.id,
+      const result = await convertConsignmentPayment({
+        paymentId: pendingPayment.id,
         paymentMethod: convertMethod,
         bankType: convertMethod === 'BANK_TRANSFER' ? bankType : null,
         proofUrl,
@@ -313,7 +335,7 @@ export function ConsignmentDetailDialog({ consignment, onOpenChange, onChanged }
       toast({
         title: 'Order created',
         description: orderNumber
-          ? `${orderNumber} was created from the paid items. Inventory was not deducted again.`
+          ? `${orderNumber} was created from payment ${pendingPaymentNo}. Inventory was not deducted again.`
           : 'Inventory was not deducted again.',
       });
       setConvertPhotos((current) => {
@@ -324,6 +346,9 @@ export function ConsignmentDetailDialog({ consignment, onOpenChange, onChanged }
       setConvertSigning(false);
       setConvertConfirm(false);
       setShowConvertForm(false);
+      setConvertMethod('');
+      setBankType('');
+      setConvertNotes('');
       onChanged();
     } catch (error) {
       toast({
@@ -361,22 +386,17 @@ export function ConsignmentDetailDialog({ consignment, onOpenChange, onChanged }
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 flex-wrap">
               {consignment.consignment_number}
-              <Badge
-                variant={
-                  consignment.status === 'settled' ||
-                  (consignment.status === 'closed' && consignment.quantity_paid > 0)
-                    ? 'default'
-                    : 'secondary'
-                }
-              >
-                {consignment.status === 'closed' && consignment.quantity_paid > 0
-                  ? 'Closed · ready for order'
-                  : STATUS_LABEL[consignment.status]}
+              <Badge variant={consignment.status === 'settled' ? 'default' : 'secondary'}>
+                {STATUS_LABEL[consignment.status]}
               </Badge>
+              {pendingPayment && isActive ? (
+                <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-800">
+                  Payment needs an order
+                </Badge>
+              ) : null}
             </DialogTitle>
             <DialogDescription>
               {consignment.client_name} · {consignment.agent_name} · {consignment.order_date}
-              {consignment.order_number ? ` · Order ${consignment.order_number}` : ''}
             </DialogDescription>
           </DialogHeader>
 
@@ -391,36 +411,59 @@ export function ConsignmentDetailDialog({ consignment, onOpenChange, onChanged }
               <Printer className="mr-2 h-4 w-4 shrink-0" />
               Print consignment
             </Button>
-            {canClose ? (
+            {canReorder ? (
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full sm:w-auto"
+                onClick={() => setShowReorder(true)}
+                disabled={busy}
+              >
+                <RefreshCw className="mr-2 h-4 w-4 shrink-0" />
+                Reorder
+              </Button>
+            ) : null}
+            {isCreator && isActive ? (
               <Button
                 type="button"
                 variant="outline"
                 className="w-full sm:w-auto"
                 onClick={() => setConfirmClose(true)}
-                disabled={busy}
+                disabled={busy || !canClose}
+                title={!canClose ? 'Turn the payment into an order before closing' : undefined}
               >
-                Close and return unpaid stock
+                {closeReturnsStock ? 'Close and return unpaid stock' : 'Close consignment'}
               </Button>
             ) : null}
           </div>
 
-          {consignment.status === 'settled' && (
-            <p className="rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
-              The client paid everything. Use <span className="font-medium">Turn into order</span> when you are ready
-              to create the ORD.
-            </p>
-          )}
-
-          {consignment.status === 'closed' && consignment.quantity_paid > 0 && (
+          {pendingPayment && isActive && (
             <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-              Unpaid stock was returned to inventory. Paid items can still become an order with{' '}
-              <span className="font-medium">Turn into order</span>.
+              Payment {pendingPaymentNo} ({money(pendingPayment.amount)}) has no order yet. Turn it into an order
+              before recording another payment or closing.
             </p>
           )}
 
-          {consignment.status === 'closed' && consignment.quantity_paid <= 0 && (
+          {!pendingPayment && consignment.status === 'settled' && (
+            <p className="rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
+              The client paid everything and every payment is an order.{' '}
+              {isCreator ? (
+                <>
+                  Reorder if the client wants more, or <span className="font-medium">Close consignment</span> to finish.
+                </>
+              ) : (
+                'The agent who created this consignment can reorder or close it.'
+              )}
+            </p>
+          )}
+
+          {consignment.status === 'closed' && (
             <p className="rounded-md border border-muted bg-muted/40 px-3 py-2 text-sm">
-              This consignment is closed. Unpaid stock was returned and there is nothing left to convert into an order.
+              This consignment is closed.{' '}
+              {consignment.quantity_returned > 0
+                ? 'Unpaid stock was returned to inventory. '
+                : ''}
+              No more payments or reorders can be added.
             </p>
           )}
 
@@ -443,45 +486,20 @@ export function ConsignmentDetailDialog({ consignment, onOpenChange, onChanged }
             ))}
           </div>
 
-          {(consignment.status === 'closed' || consignment.status === 'settled' || consignment.status === 'converted') &&
-          (returnedItems.length > 0 || paidItems.length > 0) ? (
-            <div className="grid gap-3 md:grid-cols-2">
-              {returnedItems.length > 0 ? (
-                <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-4 space-y-2">
-                  <h3 className="text-sm font-medium text-amber-900">Returned to inventory</h3>
-                  <div className="space-y-1 text-sm">
-                    {returnedItems.map((item) => (
-                      <div key={item.id} className="flex justify-between gap-3">
-                        <span>
-                          {item.variant_name} × {item.quantity_returned}
-                        </span>
-                        <span className="text-muted-foreground">{money(lineAmount(item.quantity_returned, item.unit_price))}</span>
-                      </div>
-                    ))}
+          {returnedItems.length > 0 ? (
+            <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-4 space-y-2">
+              <h3 className="text-sm font-medium text-amber-900">Returned to inventory</h3>
+              <div className="space-y-1 text-sm">
+                {returnedItems.map((item) => (
+                  <div key={item.id} className="flex justify-between gap-3">
+                    <span>
+                      {item.variant_name} × {item.quantity_returned}
+                      {hasReorders ? ` · ${batchLabel(item.batch_id)}` : ''}
+                    </span>
+                    <span className="text-muted-foreground">{money(lineAmount(item.quantity_returned, item.unit_price))}</span>
                   </div>
-                </div>
-              ) : null}
-              {paidItems.length > 0 ? (
-                <div className="rounded-lg border border-primary/20 bg-primary/5 p-4 space-y-2">
-                  <h3 className="text-sm font-medium">
-                    {consignment.status === 'converted' ? 'Converted to order' : 'Ready for order'}
-                  </h3>
-                  <div className="space-y-1 text-sm">
-                    {paidItems.map((item) => (
-                      <div key={item.id} className="flex justify-between gap-3">
-                        <span>
-                          {item.variant_name} × {item.quantity_paid}
-                        </span>
-                        <span>{money(lineAmount(item.quantity_paid, item.unit_price))}</span>
-                      </div>
-                    ))}
-                    <div className="flex justify-between border-t pt-1 font-medium">
-                      <span>Total</span>
-                      <span>{money(consignment.amount_paid)}</span>
-                    </div>
-                  </div>
-                </div>
-              ) : null}
+                ))}
+              </div>
             </div>
           ) : null}
 
@@ -490,10 +508,11 @@ export function ConsignmentDetailDialog({ consignment, onOpenChange, onChanged }
               <thead className="bg-muted/50 text-left">
                 <tr>
                   <th className="p-2">Item</th>
+                  {hasReorders ? <th className="p-2">Batch</th> : null}
                   <th className="p-2">Price</th>
-                  <th className="p-2">Floated</th>
+                  <th className="p-2">Consigned Qty</th>
                   <th className="p-2">Paid</th>
-                  <th className="p-2">{showReturnedColumn ? 'Returned' : 'Left'}</th>
+                  <th className="p-2">{showReturnedColumn ? 'Returned' : 'Unpaid'}</th>
                 </tr>
               </thead>
               <tbody>
@@ -503,6 +522,7 @@ export function ConsignmentDetailDialog({ consignment, onOpenChange, onChanged }
                       <div className="font-medium">{item.variant_name}</div>
                       <div className="text-xs text-muted-foreground">{item.brand_name}</div>
                     </td>
+                    {hasReorders ? <td className="p-2">{batchLabel(item.batch_id)}</td> : null}
                     <td className="p-2">{money(item.unit_price)}</td>
                     <td className="p-2">{item.quantity_floated}</td>
                     <td className="p-2">{item.quantity_paid}</td>
@@ -529,8 +549,19 @@ export function ConsignmentDetailDialog({ consignment, onOpenChange, onChanged }
                     {consignment.payments.map((payment, index) => (
                       <div key={payment.id} className="rounded-lg border p-3 text-sm">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="font-medium">
-                            Payment {index + 1} · {money(payment.amount)} · {payment.quantity_settled} pcs
+                          <div className="flex flex-wrap items-center gap-2 font-medium">
+                            <span>
+                              Payment {index + 1} · {money(payment.amount)} · {payment.quantity_settled} pcs
+                            </span>
+                            {payment.client_order_number ? (
+                              <Badge variant="outline" className="border-violet-200 bg-violet-50 text-violet-700">
+                                Order {payment.client_order_number}
+                              </Badge>
+                            ) : (
+                              <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-800">
+                                Needs an order
+                              </Badge>
+                            )}
                           </div>
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="text-muted-foreground">
@@ -560,6 +591,55 @@ export function ConsignmentDetailDialog({ consignment, onOpenChange, onChanged }
                         </div>
                       </div>
                     ))}
+                  </div>
+                )}
+              </AccordionContent>
+            </AccordionItem>
+            <AccordionItem value="orders" className="border-b-0 border-t">
+              <AccordionTrigger className="rounded-md hover:no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                <span className="flex items-center gap-2">
+                  Order history
+                  <Badge variant="secondary">{consignment.batches.length}</Badge>
+                </span>
+              </AccordionTrigger>
+              <AccordionContent>
+                {consignment.batches.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">No history yet.</p>
+                ) : (
+                  <div className="space-y-3">
+                    {consignment.batches.map((batch) => {
+                      const batchItems = consignment.items.filter((item) => item.batch_id === batch.id);
+                      return (
+                        <div key={batch.id} className="rounded-lg border p-3 text-sm">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="font-medium">
+                              {batch.batch_number > 1 ? `Reorder ${batch.batch_number - 1}` : 'Initial float'} ·{' '}
+                              {batch.quantity_total} pcs · {money(batch.amount_total)}
+                            </div>
+                            <span className="text-muted-foreground">
+                              {new Date(batch.created_at).toLocaleString()} · {batch.created_by_name}
+                            </span>
+                          </div>
+                          <div className="mt-2 space-y-1">
+                            {batchItems.map((item) => (
+                              <div key={item.id} className="flex justify-between gap-3">
+                                <span>
+                                  {item.variant_name} × {item.quantity_floated} @ {money(item.unit_price)}
+                                </span>
+                                <span>{money(lineAmount(item.quantity_floated, item.unit_price))}</span>
+                              </div>
+                            ))}
+                            <div className="flex justify-between border-t pt-1 font-medium">
+                              <span>Total</span>
+                              <span>{money(batch.amount_total)}</span>
+                            </div>
+                          </div>
+                          {batch.notes ? (
+                            <div className="mt-2 text-muted-foreground">Notes: {batch.notes}</div>
+                          ) : null}
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </AccordionContent>
@@ -599,7 +679,10 @@ export function ConsignmentDetailDialog({ consignment, onOpenChange, onChanged }
                   <div key={item.id} className="grid grid-cols-[1fr_120px] items-center gap-3 text-sm">
                     <div>
                       <div className="font-medium">{item.variant_name}</div>
-                      <div className="text-muted-foreground">{item.quantity_remaining} still floating</div>
+                      <div className="text-muted-foreground">
+                        {item.quantity_remaining} still floating · {money(item.unit_price)}
+                        {hasReorders ? ` · ${batchLabel(item.batch_id)}` : ''}
+                      </div>
                     </div>
                     <Input
                       type="number"
@@ -671,7 +754,7 @@ export function ConsignmentDetailDialog({ consignment, onOpenChange, onChanged }
           {canConvert && !convertSigning && !showConvertForm && (
             <div className="flex justify-end">
               <Button type="button" onClick={() => setShowConvertForm(true)} disabled={busy}>
-                Turn into order
+                Turn payment {pendingPaymentNo} into order
               </Button>
             </div>
           )}
@@ -680,9 +763,9 @@ export function ConsignmentDetailDialog({ consignment, onOpenChange, onChanged }
             <div className="space-y-3 rounded-lg border p-4">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
-                  <h3 className="font-medium">Turn into order</h3>
+                  <h3 className="font-medium">Turn payment {pendingPaymentNo} into order</h3>
                   <p className="text-sm text-muted-foreground">
-                    Only paid items are included. Payment is full. Stock is not deducted again.
+                    Only the items in this payment are included. Payment is full. Stock is not deducted again.
                   </p>
                 </div>
                 <Button
@@ -696,17 +779,17 @@ export function ConsignmentDetailDialog({ consignment, onOpenChange, onChanged }
                 </Button>
               </div>
               <div className="space-y-1 text-sm">
-                {paidItems.map((item) => (
-                  <div key={item.id} className="flex justify-between">
+                {pendingPaymentLines.map(({ line, item }) => (
+                  <div key={line.id} className="flex justify-between">
                     <span>
-                      {item.variant_name} × {item.quantity_paid}
+                      {item?.variant_name || 'Item'} × {line.quantity}
                     </span>
-                    <span>{money(lineAmount(item.quantity_paid, item.unit_price))}</span>
+                    <span>{money(line.amount)}</span>
                   </div>
                 ))}
                 <div className="flex justify-between border-t pt-1 font-medium">
                   <span>Order total</span>
-                  <span>{money(consignment.amount_paid)}</span>
+                  <span>{money(pendingPayment?.amount ?? 0)}</span>
                 </div>
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
@@ -882,20 +965,20 @@ export function ConsignmentDetailDialog({ consignment, onOpenChange, onChanged }
               {consignment.consignment_number} · {consignment.client_name}
             </div>
             <div className="space-y-2 rounded-lg border p-3">
-              {paidItems.map((item) => (
-                <div key={item.id} className="flex items-center justify-between gap-3">
+              {pendingPaymentLines.map(({ line, item }) => (
+                <div key={line.id} className="flex items-center justify-between gap-3">
                   <div>
-                    <div className="font-medium">{item.variant_name}</div>
+                    <div className="font-medium">{item?.variant_name || 'Item'}</div>
                     <div className="text-muted-foreground">
-                      {item.quantity_paid} × {money(item.unit_price)}
+                      {line.quantity} × {money(line.unit_price)}
                     </div>
                   </div>
-                  <span>{money(lineAmount(item.quantity_paid, item.unit_price))}</span>
+                  <span>{money(line.amount)}</span>
                 </div>
               ))}
               <div className="flex justify-between border-t pt-2 font-medium">
                 <span>Order total</span>
-                <span>{money(consignment.amount_paid)}</span>
+                <span>{money(pendingPayment?.amount ?? 0)}</span>
               </div>
             </div>
             <div>
@@ -963,18 +1046,27 @@ export function ConsignmentDetailDialog({ consignment, onOpenChange, onChanged }
           <AlertDialogHeader>
             <AlertDialogTitle>Are you sure you want to proceed?</AlertDialogTitle>
             <AlertDialogDescription>
-              {consignment.quantity_remaining} unpaid pieces go back to {consignment.agent_name}&apos;s inventory.
-              Paid pieces stay out and can still become an order.
+              {closeReturnsStock
+                ? `${consignment.quantity_remaining} unpaid pieces go back to ${consignment.agent_name}'s inventory. `
+                : 'Everything is paid, so nothing goes back to inventory. '}
+              Once closed, no more payments or reorders can be added.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={busy}>Keep it open</AlertDialogCancel>
             <AlertDialogAction onClick={submitClose} disabled={busy}>
-              {busy ? 'Closing consignment' : 'Close and return unpaid stock'}
+              {busy ? 'Closing consignment' : closeReturnsStock ? 'Close and return unpaid stock' : 'Close consignment'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <ReorderConsignmentDialog
+        consignment={consignment}
+        open={showReorder}
+        onOpenChange={setShowReorder}
+        onDone={onChanged}
+      />
     </>
   );
 }

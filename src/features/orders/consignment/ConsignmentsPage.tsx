@@ -33,7 +33,7 @@ import { fetchCompanyAccountType, fetchConsignments, money } from './consignment
 import { CreateConsignmentDialog } from './CreateConsignmentDialog';
 import { ConsignmentDetailDialog } from './ConsignmentDetailDialog';
 import { ConsignmentTimelineDialog } from './ConsignmentTimelineDialog';
-import type { ConsignmentOrder, ConsignmentStatus } from './types';
+import { pendingConsignmentPayment, type ConsignmentOrder, type ConsignmentStatus } from './types';
 
 type OwnershipFilter = 'all' | 'mine' | 'team';
 
@@ -42,16 +42,15 @@ const STATUS_LABEL: Record<ConsignmentStatus, string> = {
   partial: 'Partial',
   settled: 'Settled',
   closed: 'Closed',
-  converted: 'Converted',
 };
 
-const STATUS_ORDER: ConsignmentStatus[] = ['open', 'partial', 'settled', 'closed', 'converted'];
+const STATUS_ORDER: ConsignmentStatus[] = ['open', 'partial', 'settled', 'closed'];
 
 type SortKey = 'number' | 'date' | 'client' | 'agent' | 'status' | 'float' | 'balance';
 
 function statusDisplay(row: ConsignmentOrder): { label: string; variant: 'default' | 'secondary' } {
-  if (row.status === 'closed' && row.quantity_paid > 0) {
-    return { label: 'Closed · ready for order', variant: 'default' };
+  if (row.status !== 'closed' && pendingConsignmentPayment(row)) {
+    return { label: `${STATUS_LABEL[row.status]} · payment needs order`, variant: 'default' };
   }
   return {
     label: STATUS_LABEL[row.status],
@@ -248,7 +247,6 @@ export default function ConsignmentsPage() {
                   <SelectItem value="partial">Partial</SelectItem>
                   <SelectItem value="settled">Settled</SelectItem>
                   <SelectItem value="closed">Closed</SelectItem>
-                  <SelectItem value="converted">Converted</SelectItem>
                 </SelectContent>
               </Select>
             </div>

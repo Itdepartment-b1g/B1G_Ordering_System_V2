@@ -48,15 +48,15 @@ const EXTRA_STYLE_POOL = [
   { bg: 'bg-amber-50/50', border: 'border-amber-100', badge: 'bg-amber-100 text-amber-700', text: 'text-amber-700' },
 ];
 
-function getVariantTypeStyle(type: string, index: number) {
+export function getVariantTypeStyle(type: string, index: number) {
   return VARIANT_TYPE_STYLES[type] || EXTRA_STYLE_POOL[index % EXTRA_STYLE_POOL.length] || DEFAULT_VARIANT_STYLE;
 }
 
-function formatTypeName(type: string) {
+export function formatTypeName(type: string) {
   return type.replace(/_/g, ' ').replace(/\b\w/g, (char) => char.toUpperCase());
 }
 
-function strategyPrice(
+export function strategyPrice(
   variant: { rspPrice?: number; dspPrice?: number; sellingPrice?: number; price?: number },
   strategy: ConsignmentPricingStrategy
 ) {

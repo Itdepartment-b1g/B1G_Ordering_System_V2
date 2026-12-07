@@ -99,6 +99,7 @@ export async function fetchMyConsignmentClients(agentId: string) {
 function mapOrder(row: any): ConsignmentOrder {
   const items = Array.isArray(row.items) ? row.items : [];
   const payments = Array.isArray(row.payments) ? row.payments : [];
+  const batches = Array.isArray(row.batches) ? row.batches : [];
   return {
     ...row,
     quantity_floated: asNumber(row.quantity_floated),
@@ -108,7 +109,14 @@ function mapOrder(row: any): ConsignmentOrder {
     amount_total: asNumber(row.amount_total),
     amount_paid: asNumber(row.amount_paid),
     amount_remaining: asNumber(row.amount_remaining),
-    order_number: row.client_order_number ?? null,
+    batches: batches
+      .map((batch: any) => ({
+        ...batch,
+        batch_number: asNumber(batch.batch_number),
+        quantity_total: asNumber(batch.quantity_total),
+        amount_total: asNumber(batch.amount_total),
+      }))
+      .sort((a: { batch_number: number }, b: { batch_number: number }) => a.batch_number - b.batch_number),
     items: items.map((item: any) => ({
       ...item,
       quantity_floated: asNumber(item.quantity_floated),
@@ -142,6 +150,7 @@ export async function fetchConsignments(): Promise<ConsignmentOrder[]> {
     .select(`
       *,
       items:consignment_order_items(*),
+      batches:consignment_batches(*),
       payments:consignment_payments(
         *,
         lines:consignment_payment_items(*)
@@ -196,16 +205,30 @@ export async function closeConsignment(consignmentId: string) {
   return callRpc('close_consignment', { p_consignment_id: consignmentId });
 }
 
-export async function convertConsignment(input: {
+export async function reorderConsignment(input: {
   consignmentId: string;
+  items: Array<{ variant_id: string; quantity: number; unit_price: number }>;
+  notes: string;
+  signatureUrl: string;
+}) {
+  return callRpc('reorder_consignment', {
+    p_consignment_id: input.consignmentId,
+    p_items: input.items,
+    p_notes: input.notes || null,
+    p_signature_url: input.signatureUrl,
+  });
+}
+
+export async function convertConsignmentPayment(input: {
+  paymentId: string;
   paymentMethod: ConsignmentPaymentMethod;
   bankType: string | null;
   proofUrl: string;
   signatureUrl: string;
   notes: string;
 }) {
-  return callRpc('convert_consignment_to_client_order', {
-    p_consignment_id: input.consignmentId,
+  return callRpc('convert_consignment_payment_to_order', {
+    p_payment_id: input.paymentId,
     p_payment_method: input.paymentMethod,
     p_bank_type: input.bankType,
     p_payment_proof_url: input.proofUrl,

@@ -1,4 +1,4 @@
-export type ConsignmentStatus = 'open' | 'partial' | 'settled' | 'closed' | 'converted';
+export type ConsignmentStatus = 'open' | 'partial' | 'settled' | 'closed';
 
 export type ConsignmentPricingStrategy = 'rsp' | 'dsp' | 'special';
 
@@ -7,6 +7,7 @@ export type ConsignmentPaymentMethod = 'GCASH' | 'BANK_TRANSFER' | 'CASH' | 'CHE
 export interface ConsignmentOrderItem {
   id: string;
   consignment_order_id: string;
+  batch_id: string;
   variant_id: string;
   variant_name: string;
   brand_name: string;
@@ -19,6 +20,21 @@ export interface ConsignmentOrderItem {
   selling_price: number;
   dsp_price: number;
   rsp_price: number;
+}
+
+/** Batch 1 is the original float. Batch 2 and up are reorders. */
+export interface ConsignmentBatch {
+  id: string;
+  consignment_order_id: string;
+  batch_number: number;
+  pricing_strategy: ConsignmentPricingStrategy;
+  notes: string | null;
+  signature_url: string | null;
+  quantity_total: number;
+  amount_total: number;
+  created_by: string;
+  created_by_name: string;
+  created_at: string;
 }
 
 export interface ConsignmentPaymentItem {
@@ -42,6 +58,9 @@ export interface ConsignmentPayment {
   recorded_by: string;
   recorded_by_name: string;
   created_at: string;
+  client_order_id: string | null;
+  client_order_number: string | null;
+  converted_at: string | null;
   lines: ConsignmentPaymentItem[];
 }
 
@@ -66,15 +85,12 @@ export interface ConsignmentOrder {
   amount_total: number;
   amount_paid: number;
   amount_remaining: number;
-  client_order_id: string | null;
-  client_order_number: string | null;
   closed_at: string | null;
-  converted_at: string | null;
   created_by: string;
   created_at: string;
   items: ConsignmentOrderItem[];
   payments: ConsignmentPayment[];
-  order_number?: string | null;
+  batches: ConsignmentBatch[];
 }
 
 export interface ConsignmentCreateItem {
@@ -83,4 +99,9 @@ export interface ConsignmentCreateItem {
   unit_price: number;
   variant_name: string;
   brand_name: string;
+}
+
+/** The one payment, if any, that still has to become an ORD. */
+export function pendingConsignmentPayment(consignment: ConsignmentOrder): ConsignmentPayment | null {
+  return consignment.payments.find((payment) => !payment.client_order_id) ?? null;
 }

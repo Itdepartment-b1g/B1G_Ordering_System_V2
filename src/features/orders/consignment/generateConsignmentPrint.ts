@@ -10,7 +10,6 @@ const STATUS_LABEL: Record<ConsignmentStatus, string> = {
   partial: 'Partial',
   settled: 'Settled',
   closed: 'Closed',
-  converted: 'Converted',
 };
 
 function escapeHtml(value: unknown): string {
@@ -69,10 +68,75 @@ function pricingLabel(strategy: string | null | undefined): string {
 }
 
 function statusLabel(consignment: ConsignmentOrder): string {
-  if (consignment.status === 'closed' && consignment.quantity_paid > 0) {
-    return 'Closed · ready for order';
-  }
   return STATUS_LABEL[consignment.status] || consignment.status;
+}
+
+function batchTitle(batchNumber: number): string {
+  return batchNumber > 1 ? `Reorder ${batchNumber - 1}` : 'Initial float';
+}
+
+function buildHistoryHtml(consignment: ConsignmentOrder): string {
+  if (consignment.batches.length === 0) return '';
+  const blocks = consignment.batches
+    .map((batch) => {
+      const rows = consignment.items
+        .filter((item) => item.batch_id === batch.id)
+        .map(
+          (item) => `
+      <tr>
+        <td class="col-desc">${escapeHtml(itemDescription(item))}</td>
+        <td class="col-qty">${fmtQty(item.quantity_floated)}</td>
+        <td class="col-money">${escapeHtml(fmtMoney(item.unit_price))}</td>
+        <td class="col-money">${escapeHtml(fmtMoney(lineAmount(item.quantity_floated, item.unit_price)))}</td>
+      </tr>`
+        )
+        .join('');
+      return `
+    <div class="section-label" style="margin-top:12px;">${escapeHtml(batchTitle(batch.batch_number))} · ${escapeHtml(
+        formatDateTime(batch.created_at)
+      )} · ${escapeHtml(batch.created_by_name)}</div>
+    <table class="items-table">
+      <thead>
+        <tr>
+          <th>Description</th>
+          <th class="col-qty">Qty</th>
+          <th class="col-money">Price</th>
+          <th class="col-money">Amount</th>
+        </tr>
+      </thead>
+      <tbody>${rows}</tbody>
+    </table>
+    <div class="total-qty-row">
+      <span class="label">${escapeHtml(batchTitle(batch.batch_number))} total:</span>
+      <span class="value">${escapeHtml(fmtMoney(batch.amount_total))}</span>
+    </div>`;
+    })
+    .join('');
+  return `
+    <div class="delivery-section">
+      <div class="section-label">Order history:</div>${blocks}
+    </div>`;
+}
+
+function buildPaymentOrdersHtml(consignment: ConsignmentOrder): string {
+  if (consignment.payments.length === 0) return '';
+  const fields = consignment.payments
+    .map((payment, index) =>
+      detailField(
+        `PAYMENT ${index + 1}:`,
+        escapeHtml(
+          `${fmtMoney(payment.amount)} · ${
+            payment.client_order_number ? `Order ${payment.client_order_number}` : 'Needs an order'
+          }`
+        )
+      )
+    )
+    .join('');
+  return `
+    <div class="delivery-section">
+      <div class="section-label">Payments and orders:</div>
+      ${fields}
+    </div>`;
 }
 
 function openPrintableHtml(html: string): void {
@@ -281,10 +345,7 @@ function itemDescription(item: {
 
 function buildConsignmentHtml(consignment: ConsignmentOrder): string {
   const number = escapeHtml(consignment.consignment_number);
-  const showReturned =
-    consignment.status === 'closed' ||
-    consignment.status === 'converted' ||
-    consignment.quantity_returned > 0;
+  const showReturned = consignment.status === 'closed' || consignment.quantity_returned > 0;
 
   const itemRows =
     consignment.items
@@ -383,16 +444,11 @@ function buildConsignmentHtml(consignment: ConsignmentOrder): string {
       ${detailField('AMOUNT TOTAL:', escapeHtml(fmtMoney(consignment.amount_total)))}
       ${detailField('AMOUNT PAID:', escapeHtml(fmtMoney(consignment.amount_paid)))}
       ${
-        consignment.order_number
-          ? detailField('ORDER:', escapeHtml(consignment.order_number))
-          : ''
-      }
-      ${
         consignment.notes?.trim()
           ? detailField('NOTES:', escapeHtml(consignment.notes.trim()))
           : ''
       }
-    </div>
+    </div>${buildHistoryHtml(consignment)}${buildPaymentOrdersHtml(consignment)}
     <div class="footer-note">Consignment · printed ${escapeHtml(formatDateTime(new Date().toISOString()))}</div>
   </div>
 </body>
@@ -504,6 +560,7 @@ function buildPaymentHtml(
       ${detailField('AGENT:', escapeHtml(consignment.agent_name))}
       ${detailField('RECORDED BY:', escapeHtml(payment.recorded_by_name))}
       ${detailField('RECORDED AT:', escapeHtml(formatDateTime(payment.created_at)))}
+      ${detailField('ORDER:', escapeHtml(payment.client_order_number || 'Not turned into an order yet'))}
       ${
         payment.notes?.trim()
           ? detailField('NOTES:', escapeHtml(payment.notes.trim()))
