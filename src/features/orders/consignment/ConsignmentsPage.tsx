@@ -184,24 +184,24 @@ export default function ConsignmentsPage() {
 
   return (
     <div className="space-y-4 p-4 md:p-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
           <h1 className="text-2xl font-semibold">Consignments</h1>
           <p className="text-sm text-muted-foreground">
             Floating stock the client still owes. Each payment becomes an order, and unpaid stock returns to the agent
             when the consignment is closed.
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="grid w-full grid-cols-1 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:shrink-0">
           {canSummarize && (
-            <Button variant="outline" onClick={() => setSummaryOpen(true)}>
-              <FileBarChart className="mr-2 h-4 w-4" />
+            <Button variant="outline" className="h-11 w-full sm:h-10 sm:w-auto" onClick={() => setSummaryOpen(true)}>
+              <FileBarChart className="mr-2 h-4 w-4 shrink-0" />
               Generate summary
             </Button>
           )}
           {canCreate && (
-            <Button onClick={() => setCreateOpen(true)}>
-              <Plus className="mr-2 h-4 w-4" />
+            <Button className="h-11 w-full sm:h-10 sm:w-auto" onClick={() => setCreateOpen(true)}>
+              <Plus className="mr-2 h-4 w-4 shrink-0" />
               New consignment
             </Button>
           )}

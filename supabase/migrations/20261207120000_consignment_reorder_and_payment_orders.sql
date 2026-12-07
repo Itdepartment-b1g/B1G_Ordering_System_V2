@@ -538,6 +538,14 @@ BEGIN
     RAISE EXCEPTION 'A closed consignment cannot be reordered';
   END IF;
 
+  IF NOT EXISTS (
+    SELECT 1
+    FROM public.consignment_payments
+    WHERE consignment_order_id = v_header.id
+  ) THEN
+    RAISE EXCEPTION 'Record at least one payment before reordering';
+  END IF;
+
   IF p_signature_url IS NULL OR btrim(p_signature_url) = '' THEN
     RAISE EXCEPTION 'Signature is required';
   END IF;

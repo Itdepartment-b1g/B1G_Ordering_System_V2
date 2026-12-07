@@ -150,7 +150,9 @@ export function ConsignmentDetailDialog({ consignment, onOpenChange, onChanged }
     !pendingPayment &&
     (consignment.status === 'open' || consignment.status === 'partial');
   const canConvert = canManage && !!pendingPayment && isActive;
-  const canReorder = isCreator && isActive;
+  const hasPayment = consignment.payments.length > 0;
+  const showReorderButton = isCreator && isActive;
+  const canReorder = showReorderButton && hasPayment;
   const canClose = isCreator && isActive && !pendingPayment;
   const returnedItems = consignment.items.filter((item) => item.quantity_returned > 0);
   const showReturnedColumn =
@@ -380,7 +382,7 @@ export function ConsignmentDetailDialog({ consignment, onOpenChange, onChanged }
         }}
       >
         <DialogContent
-          className="max-w-4xl max-h-[90vh] overflow-y-auto"
+          className="max-w-4xl max-h-[92vh] w-[calc(100vw-1rem)] overflow-y-auto p-4 sm:p-6 [&>*]:min-w-0"
           onOpenAutoFocus={(event) => event.preventDefault()}
         >
           <DialogHeader>
@@ -411,13 +413,14 @@ export function ConsignmentDetailDialog({ consignment, onOpenChange, onChanged }
               <Printer className="mr-2 h-4 w-4 shrink-0" />
               Print consignment
             </Button>
-            {canReorder ? (
+            {showReorderButton ? (
               <Button
                 type="button"
                 variant="outline"
                 className="w-full sm:w-auto"
                 onClick={() => setShowReorder(true)}
-                disabled={busy}
+                disabled={busy || !canReorder}
+                title={!canReorder ? 'Record at least one payment before reordering' : undefined}
               >
                 <RefreshCw className="mr-2 h-4 w-4 shrink-0" />
                 Reorder
@@ -467,24 +470,57 @@ export function ConsignmentDetailDialog({ consignment, onOpenChange, onChanged }
             </p>
           )}
 
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {[
-              { label: 'Floated', value: String(consignment.quantity_floated) },
-              { label: 'Paid quantity', value: String(consignment.quantity_paid) },
+          {(() => {
+            const returnedValue = returnedItems.reduce(
+              (sum, item) => sum + lineAmount(item.quantity_returned, item.unit_price),
+              0,
+            );
+            const gridCols = showReturnedColumn ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3';
+            const qtyCards = [
+              { label: 'Consigned qty', value: String(consignment.quantity_floated), tone: '' },
+              { label: 'Paid qty', value: String(consignment.quantity_paid), tone: 'border-emerald-200 bg-emerald-50/60' },
               {
-                label: showReturnedColumn ? 'Returned' : 'Float left',
-                value: String(showReturnedColumn ? consignment.quantity_returned : consignment.quantity_remaining),
+                label: 'Remaining qty',
+                value: String(consignment.quantity_remaining),
+                tone: consignment.quantity_remaining > 0 ? 'border-amber-200 bg-amber-50/60' : '',
               },
-              { label: 'Balance left', value: money(consignment.amount_remaining) },
-            ].map((stat) => (
-              <Card key={stat.label}>
-                <CardContent className="p-3 sm:p-4">
-                  <p className="text-xs text-muted-foreground">{stat.label}</p>
-                  <p className="mt-1 text-lg sm:text-xl font-semibold break-words">{stat.value}</p>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
+              ...(showReturnedColumn
+                ? [{ label: 'Returned qty', value: String(consignment.quantity_returned), tone: 'border-muted bg-muted/40' }]
+                : []),
+            ];
+            const valueCards = [
+              { label: 'Consigned value', value: money(consignment.amount_total), tone: '' },
+              { label: 'Paid value', value: money(consignment.amount_paid), tone: 'border-emerald-200 bg-emerald-50/60' },
+              {
+                label: 'Remaining value',
+                value: money(consignment.amount_remaining),
+                tone: consignment.amount_remaining > 0 ? 'border-amber-200 bg-amber-50/60' : '',
+              },
+              ...(showReturnedColumn
+                ? [{ label: 'Returned value', value: money(returnedValue), tone: 'border-muted bg-muted/40' }]
+                : []),
+            ];
+            return (
+              <div className="space-y-2">
+                {[qtyCards, valueCards].map((cards, index) => (
+                  <div key={index} className={`grid gap-2 ${gridCols}`}>
+                    {cards.map((stat) => (
+                      <Card key={stat.label} className={`shadow-none ${stat.tone}`}>
+                        <CardContent className="px-2 py-1.5 sm:px-3 sm:py-2">
+                          <p className="text-[10px] font-medium uppercase leading-tight tracking-wide text-muted-foreground">
+                            {stat.label}
+                          </p>
+                          <p className="text-sm sm:text-base font-semibold break-words tabular-nums leading-tight">
+                            {stat.value}
+                          </p>
+                        </CardContent>
+                      </Card>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            );
+          })()}
 
           {returnedItems.length > 0 ? (
             <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-4 space-y-2">
@@ -503,33 +539,154 @@ export function ConsignmentDetailDialog({ consignment, onOpenChange, onChanged }
             </div>
           ) : null}
 
-          <div className="overflow-x-auto rounded-lg border">
-            <table className="w-full text-sm">
-              <thead className="bg-muted/50 text-left">
+          <div className="space-y-3 sm:hidden">
+            {[...consignment.batches]
+              .sort((a, b) => a.batch_number - b.batch_number)
+              .map((batch) => {
+                const batchItems = consignment.items.filter((item) => item.batch_id === batch.id);
+                if (batchItems.length === 0) return null;
+                const isReorderBatch = batch.batch_number > 1;
+                const batchQty = batchItems.reduce((sum, item) => sum + item.quantity_floated, 0);
+                const batchTotal = batchItems.reduce(
+                  (sum, item) => sum + lineAmount(item.quantity_floated, item.unit_price),
+                  0,
+                );
+                return (
+                  <div key={batch.id} className="overflow-hidden rounded-lg border">
+                    <div className="flex items-center justify-between gap-2 bg-muted/40 px-3 py-2">
+                      <Badge
+                        className={`rounded px-1.5 py-0 text-[11px] font-semibold uppercase ${
+                          isReorderBatch
+                            ? 'border-transparent bg-violet-600 text-white hover:bg-violet-600'
+                            : 'border-transparent bg-slate-800 text-white hover:bg-slate-800'
+                        }`}
+                      >
+                        {batchLabel(batch.id)}
+                      </Badge>
+                      <span className="text-xs text-muted-foreground tabular-nums">
+                        {batchQty} pcs · <span className="font-semibold text-foreground">{money(batchTotal)}</span>
+                      </span>
+                    </div>
+                    <div className="divide-y">
+                      {batchItems.map((item) => {
+                        const leftQty = showReturnedColumn ? item.quantity_returned : item.quantity_remaining;
+                        return (
+                          <div key={item.id} className="px-3 py-2 text-sm">
+                            <div className="flex items-baseline justify-between gap-2">
+                              <span className="min-w-0 font-medium break-words leading-tight">{item.variant_name}</span>
+                              <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                                {money(item.unit_price)} each
+                              </span>
+                            </div>
+                            <div className="text-xs text-muted-foreground">{item.brand_name}</div>
+                            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs tabular-nums">
+                              <span>
+                                Consigned <span className="font-semibold">{item.quantity_floated}</span>
+                              </span>
+                              <span>
+                                Paid <span className="font-semibold text-emerald-700">{item.quantity_paid}</span>
+                              </span>
+                              <span>
+                                {showReturnedColumn ? 'Returned' : 'Unpaid'}{' '}
+                                <span className="font-semibold">{leftQty}</span>
+                              </span>
+                            </div>
+                            <div className="mt-0.5 flex justify-between text-xs tabular-nums">
+                              <span className="text-muted-foreground">
+                                Paid value{' '}
+                                <span className="font-semibold text-emerald-700">
+                                  {money(lineAmount(item.quantity_paid, item.unit_price))}
+                                </span>
+                              </span>
+                              <span className="text-muted-foreground">
+                                {showReturnedColumn ? 'Returned' : 'Remaining'}{' '}
+                                <span className="font-semibold text-foreground">
+                                  {money(lineAmount(leftQty, item.unit_price))}
+                                </span>
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+          </div>
+
+          <div className="hidden overflow-x-auto rounded-lg border sm:block">
+            <table className="w-full min-w-[640px] text-sm">
+              <thead className="bg-muted/50 text-xs uppercase tracking-wide text-muted-foreground">
                 <tr>
-                  <th className="p-2">Item</th>
-                  {hasReorders ? <th className="p-2">Batch</th> : null}
-                  <th className="p-2">Price</th>
-                  <th className="p-2">Consigned Qty</th>
-                  <th className="p-2">Paid</th>
-                  <th className="p-2">{showReturnedColumn ? 'Returned' : 'Unpaid'}</th>
+                  <th className="p-2 text-left font-medium">Item</th>
+                  {hasReorders ? <th className="p-2 text-left font-medium">Batch</th> : null}
+                  <th className="p-2 text-right font-medium">Price</th>
+                  <th className="p-2 text-right font-medium">Consigned</th>
+                  <th className="p-2 text-right font-medium">Paid</th>
+                  <th className="p-2 text-right font-medium">{showReturnedColumn ? 'Returned' : 'Unpaid'}</th>
+                  <th className="p-2 text-right font-medium">Paid value</th>
+                  <th className="p-2 text-right font-medium">{showReturnedColumn ? 'Returned value' : 'Remaining value'}</th>
                 </tr>
               </thead>
               <tbody>
-                {consignment.items.map((item) => (
-                  <tr key={item.id} className="border-t">
-                    <td className="p-2">
-                      <div className="font-medium">{item.variant_name}</div>
-                      <div className="text-xs text-muted-foreground">{item.brand_name}</div>
-                    </td>
-                    {hasReorders ? <td className="p-2">{batchLabel(item.batch_id)}</td> : null}
-                    <td className="p-2">{money(item.unit_price)}</td>
-                    <td className="p-2">{item.quantity_floated}</td>
-                    <td className="p-2">{item.quantity_paid}</td>
-                    <td className="p-2">{showReturnedColumn ? item.quantity_returned : item.quantity_remaining}</td>
-                  </tr>
-                ))}
+                {consignment.items.map((item) => {
+                  const leftQty = showReturnedColumn ? item.quantity_returned : item.quantity_remaining;
+                  return (
+                    <tr key={item.id} className="border-t">
+                      <td className="p-2">
+                        <div className="font-medium">{item.variant_name}</div>
+                        <div className="text-xs text-muted-foreground">{item.brand_name}</div>
+                      </td>
+                      {hasReorders ? (
+                        <td className="p-2">
+                          <Badge
+                            className={`rounded px-1.5 py-0 text-[11px] font-semibold uppercase ${
+                              (batchNumberById.get(item.batch_id) ?? 1) > 1
+                                ? 'border-transparent bg-violet-600 text-white hover:bg-violet-600'
+                                : 'border-transparent bg-slate-800 text-white hover:bg-slate-800'
+                            }`}
+                          >
+                            {batchLabel(item.batch_id)}
+                          </Badge>
+                        </td>
+                      ) : null}
+                      <td className="p-2 text-right tabular-nums">{money(item.unit_price)}</td>
+                      <td className="p-2 text-right tabular-nums">{item.quantity_floated}</td>
+                      <td className="p-2 text-right tabular-nums">{item.quantity_paid}</td>
+                      <td className="p-2 text-right tabular-nums">{leftQty}</td>
+                      <td className="p-2 text-right tabular-nums font-medium text-emerald-700">
+                        {money(lineAmount(item.quantity_paid, item.unit_price))}
+                      </td>
+                      <td className="p-2 text-right tabular-nums font-medium">
+                        {money(lineAmount(leftQty, item.unit_price))}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
+              <tfoot className="border-t-2 bg-muted/40 font-semibold">
+                <tr>
+                  <td className="p-2" colSpan={hasReorders ? 3 : 2}>
+                    Total
+                  </td>
+                  <td className="p-2 text-right tabular-nums">{consignment.quantity_floated}</td>
+                  <td className="p-2 text-right tabular-nums">{consignment.quantity_paid}</td>
+                  <td className="p-2 text-right tabular-nums">
+                    {showReturnedColumn ? consignment.quantity_returned : consignment.quantity_remaining}
+                  </td>
+                  <td className="p-2 text-right tabular-nums text-emerald-700">{money(consignment.amount_paid)}</td>
+                  <td className="p-2 text-right tabular-nums">
+                    {money(
+                      consignment.items.reduce(
+                        (sum, item) =>
+                          sum +
+                          lineAmount(showReturnedColumn ? item.quantity_returned : item.quantity_remaining, item.unit_price),
+                        0,
+                      ),
+                    )}
+                  </td>
+                </tr>
+              </tfoot>
             </table>
           </div>
 
@@ -673,41 +830,123 @@ export function ConsignmentDetailDialog({ consignment, onOpenChange, onChanged }
                   Cancel
                 </Button>
               </div>
-              {consignment.items
-                .filter((item) => item.quantity_remaining > 0)
-                .map((item) => (
-                  <div key={item.id} className="grid grid-cols-[1fr_120px] items-center gap-3 text-sm">
-                    <div>
-                      <div className="font-medium">{item.variant_name}</div>
-                      <div className="text-muted-foreground">
-                        {item.quantity_remaining} still floating · {money(item.unit_price)}
-                        {hasReorders ? ` · ${batchLabel(item.batch_id)}` : ''}
+              <div className="space-y-2">
+                {consignment.items
+                  .filter((item) => item.quantity_remaining > 0)
+                  .map((item) => {
+                    const paying = Math.min(Math.max(0, Math.floor(Number(payQty[item.id] || 0))), item.quantity_remaining);
+                    const setQty = (value: number) => {
+                      if (value <= 0) {
+                        const next = { ...payQty };
+                        delete next[item.id];
+                        setPayQty(next);
+                        return;
+                      }
+                      setPayQty({ ...payQty, [item.id]: Math.min(value, item.quantity_remaining) });
+                    };
+                    return (
+                      <div
+                        key={item.id}
+                        className={`rounded-md border px-3 py-2 transition-colors ${
+                          paying > 0 ? 'border-primary bg-primary/5 ring-1 ring-primary/30' : ''
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+                          <div className="min-w-0 flex-1 basis-48">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <Badge
+                                className={`rounded px-1.5 py-0 text-[11px] font-semibold uppercase ${
+                                  batchNumberById.get(item.batch_id) && (batchNumberById.get(item.batch_id) ?? 1) > 1
+                                    ? 'border-transparent bg-violet-600 text-white hover:bg-violet-600'
+                                    : 'border-transparent bg-slate-800 text-white hover:bg-slate-800'
+                                }`}
+                              >
+                                {batchLabel(item.batch_id)}
+                              </Badge>
+                              <span className="text-sm font-medium break-words">{item.variant_name}</span>
+                              <Badge
+                                variant="outline"
+                                className="rounded border-amber-300 bg-amber-100 px-1.5 py-0 text-[11px] font-semibold text-amber-900"
+                              >
+                                {item.quantity_remaining} left to pay
+                              </Badge>
+                            </div>
+                            <div className="mt-0.5 text-xs text-muted-foreground">
+                              {item.brand_name} · {money(item.unit_price)} each
+                              {paying > 0 ? (
+                                <span className="font-semibold text-primary">
+                                  {' '}
+                                  · {paying} × {money(item.unit_price)} = {money(lineAmount(paying, item.unit_price))}
+                                </span>
+                              ) : null}
+                            </div>
+                          </div>
+                          <div className="flex w-full items-center gap-1.5 sm:w-auto">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="icon"
+                              className="h-9 w-9 shrink-0 sm:h-8 sm:w-8"
+                              onClick={() => setQty(paying - 1)}
+                              disabled={busy || paying <= 0}
+                              aria-label="Decrease quantity"
+                            >
+                              −
+                            </Button>
+                            <Input
+                              type="number"
+                              inputMode="numeric"
+                              min={0}
+                              max={item.quantity_remaining}
+                              placeholder="0"
+                              aria-label={`Qty paid for ${item.variant_name}`}
+                              className={`h-9 min-w-0 flex-1 px-1 text-center text-base font-bold tabular-nums sm:h-8 sm:w-14 sm:flex-none ${
+                                paying > 0 ? 'border-primary text-primary' : ''
+                              }`}
+                              value={payQty[item.id] ?? ''}
+                              onChange={(event) => {
+                                const raw = event.target.value;
+                                if (raw === '') {
+                                  setQty(0);
+                                  return;
+                                }
+                                const typed = Math.floor(Number(raw));
+                                setQty(Number.isFinite(typed) ? typed : 0);
+                              }}
+                            />
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="icon"
+                              className="h-9 w-9 shrink-0 sm:h-8 sm:w-8"
+                              onClick={() => setQty(paying + 1)}
+                              disabled={busy || paying >= item.quantity_remaining}
+                              aria-label="Increase quantity"
+                            >
+                              +
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              className="h-9 shrink-0 px-3 sm:h-8"
+                              onClick={() => setQty(item.quantity_remaining)}
+                              disabled={busy || paying >= item.quantity_remaining}
+                            >
+                              All
+                            </Button>
+                          </div>
+                        </div>
                       </div>
-                    </div>
-                    <Input
-                      type="number"
-                      min={0}
-                      max={item.quantity_remaining}
-                      placeholder="Qty paid"
-                      value={payQty[item.id] ?? ''}
-                      onChange={(event) => {
-                        const raw = event.target.value;
-                        if (raw === '') {
-                          const next = { ...payQty };
-                          delete next[item.id];
-                          setPayQty(next);
-                          return;
-                        }
-                        const typed = Math.floor(Number(raw));
-                        const capped = Number.isFinite(typed)
-                          ? Math.min(Math.max(0, typed), item.quantity_remaining)
-                          : 0;
-                        setPayQty({ ...payQty, [item.id]: capped });
-                      }}
-                    />
-                  </div>
-                ))}
-              <div className="text-sm font-medium">Amount {money(payAmount)}</div>
+                    );
+                  })}
+              </div>
+              <div className="flex items-center justify-between rounded-md bg-primary px-3 py-2 text-primary-foreground">
+                <span className="text-sm font-medium">
+                  Paying {payLines.reduce((sum, line) => sum + line.quantity, 0)} pcs
+                </span>
+                <span className="text-base font-bold tabular-nums">{money(payAmount)}</span>
+              </div>
               <MultiProofPhotoField
                 label="Proof of payment"
                 emptyTitle="Upload proof of payment"
@@ -728,7 +967,7 @@ export function ConsignmentDetailDialog({ consignment, onOpenChange, onChanged }
                   <img src={paySignature} alt="Payment signature" className="mx-auto h-24 rounded-md border bg-white" />
                 </div>
               ) : null}
-              <div className="flex items-center justify-between gap-2">
+              <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center sm:justify-between">
                 <Button type="button" variant="outline" onClick={startPayment} disabled={busy}>
                   {paySignature ? 'Sign again' : 'Sign payment'}
                 </Button>
