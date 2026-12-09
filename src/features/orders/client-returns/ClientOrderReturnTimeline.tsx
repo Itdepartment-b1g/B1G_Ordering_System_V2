@@ -601,7 +601,14 @@ function buildPipelineTimelineEvents(
       });
     }
 
-    // 2) Remitted (keep forever once done)
+    // 2) Remitted, or Ready for deposit when TL cash/cheque only has a remittance stub
+    //    (no agent→TL remittance happened — cash is already with the team leader).
+    const readyForDepositOnly =
+      !remittance &&
+      order.remitted !== true &&
+      (!!deposit || !!order.depositId) &&
+      isRemittancePlaceholderBank(rawDepositBank || order.depositBankAccount);
+
     if (hasRemitted) {
       if (remittance) {
         events.push({
@@ -626,6 +633,25 @@ function buildPipelineTimelineEvents(
               value: `${remittance.batchItems} items · ${remittance.batchUnits} units`,
             },
             { label: 'Signature', value: remittance.signatureUrl ? 'Attached' : 'None' },
+          ],
+        });
+      } else if (readyForDepositOnly) {
+        events.push({
+          id: 'ready-for-deposit',
+          at: remittedAt,
+          title: 'Ready for deposit',
+          tone: 'success',
+          detailRows: [
+            {
+              label: 'Status',
+              value: 'Cash/cheque is with Team Leader — record the bank deposit next',
+            },
+            { label: 'Held by', value: order.agentName || 'Team Leader' },
+            { label: 'Date & time', value: formatWhen(remittedAt) },
+            { label: 'Cash/cheque to deposit', value: formatPeso(cashChequeAmount) },
+            { label: 'Payment', value: formatOrderPaymentLabel(order) },
+            { label: 'Client', value: order.clientName || '—' },
+            { label: 'Order #', value: order.orderNumber || '—' },
           ],
         });
       } else {
@@ -661,11 +687,16 @@ function buildPipelineTimelineEvents(
           { label: 'Payment', value: formatOrderPaymentLabel(order) },
           { label: 'Client', value: order.clientName || '—' },
           { label: 'Order #', value: order.orderNumber || '—' },
-          { label: 'Remitted at', value: formatWhen(remittedAt) },
+          {
+            label: readyForDepositOnly ? 'Ready since' : 'Remitted at',
+            value: formatWhen(remittedAt),
+          },
           {
             label: 'Deposit',
             value: deposit
-              ? 'Remittance stub only — Team Leader has not recorded bank deposit yet'
+              ? readyForDepositOnly
+                ? 'Deposit stub only — Team Leader has not recorded bank deposit yet'
+                : 'Remittance stub only — Team Leader has not recorded bank deposit yet'
               : 'Not started',
           },
           { label: 'Deposit amount', value: formatPeso(deposit?.amount ?? cashChequeAmount) },
