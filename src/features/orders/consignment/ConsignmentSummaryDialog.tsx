@@ -13,6 +13,12 @@ import {
   DateRangeFilterPopover,
   type DateRangeFilterValue,
 } from '@/features/shared/components/DateRangeFilterPopover';
+import {
+  DEFAULT_PAGE_SIZE,
+  getListPaginationSlice,
+  ListPagination,
+  type PageSize,
+} from '@/features/shared/components/ListPagination';
 import { getDatePresetLabel, getDateRangeFromPreset } from '@/lib/dateRangePresets';
 import { supabase } from '@/lib/supabase';
 import { Printer } from 'lucide-react';
@@ -489,8 +495,22 @@ function DrillPanel({
   onOpen: (consignment: ConsignmentOrder) => void;
   onClose: () => void;
 }) {
-  const shown = rows.filter((row) => (metric === 'consignments' ? true : row.totals[metric] > 0));
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState<PageSize>(DEFAULT_PAGE_SIZE);
+  const shown = useMemo(
+    () => rows.filter((row) => (metric === 'consignments' ? true : row.totals[metric] > 0)),
+    [rows, metric],
+  );
+  const pagination = useMemo(() => getListPaginationSlice(shown, page, pageSize), [shown, page, pageSize]);
+
+  useEffect(() => {
+    setPage(0);
+  }, [metric, pageSize, rows]);
+
   const highlight = (key: Metric) => (metric === key ? 'font-semibold text-foreground' : 'text-muted-foreground');
+  const from = shown.length === 0 ? 0 : pagination.startIndex + 1;
+  const to = Math.min(pagination.endIndex, shown.length);
+
   return (
     <div className="rounded-lg border">
       <div className="flex items-center justify-between gap-2 border-b bg-muted/40 px-3 py-2">
@@ -504,33 +524,53 @@ function DrillPanel({
       {shown.length === 0 ? (
         <p className="px-3 py-4 text-sm text-muted-foreground">No consignments for this number.</p>
       ) : (
-        <ul className="max-h-72 divide-y overflow-y-auto">
-          {shown.map(({ consignment, totals }) => (
-            <li key={consignment.id}>
-              <button
-                type="button"
-                className="flex w-full flex-col gap-1 px-3 py-2 text-left text-sm hover:bg-muted/40 sm:flex-row sm:items-center sm:justify-between"
-                onClick={() => onOpen(consignment)}
-              >
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-medium">{consignment.consignment_number}</span>
-                    <Badge variant="secondary">{STATUS_BADGE[consignment.status]}</Badge>
+        <>
+          <ul className="max-h-72 divide-y overflow-y-auto">
+            {pagination.pagedItems.map(({ consignment, totals }) => (
+              <li key={consignment.id}>
+                <button
+                  type="button"
+                  className="flex w-full flex-col gap-1 px-3 py-2 text-left text-sm hover:bg-muted/40 sm:flex-row sm:items-center sm:justify-between"
+                  onClick={() => onOpen(consignment)}
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium">{consignment.consignment_number}</span>
+                      <Badge variant="secondary">{STATUS_BADGE[consignment.status]}</Badge>
+                    </div>
+                    <div className="text-xs text-muted-foreground">
+                      {consignment.client_name} · {consignment.agent_name} · {consignment.order_date}
+                    </div>
                   </div>
-                  <div className="text-xs text-muted-foreground">
-                    {consignment.client_name} · {consignment.agent_name} · {consignment.order_date}
+                  <div className="flex shrink-0 flex-wrap gap-x-3 text-xs">
+                    <span className={highlight('floated')}>{totals.floated} consigned</span>
+                    <span className={highlight('paid')}>{totals.paid} paid</span>
+                    <span className={highlight('left')}>{totals.left} left</span>
+                    <span className={highlight('returned')}>{totals.returned} returned</span>
                   </div>
-                </div>
-                <div className="flex shrink-0 flex-wrap gap-x-3 text-xs">
-                  <span className={highlight('floated')}>{totals.floated} consigned</span>
-                  <span className={highlight('paid')}>{totals.paid} paid</span>
-                  <span className={highlight('left')}>{totals.left} left</span>
-                  <span className={highlight('returned')}>{totals.returned} returned</span>
-                </div>
-              </button>
-            </li>
-          ))}
-        </ul>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <div className="space-y-2 border-t px-3 py-2">
+            <p className="text-xs text-muted-foreground">
+              Showing {from}–{to} of {shown.length}
+            </p>
+            <ListPagination
+              pageSize={pageSize}
+              safePage={pagination.safePage}
+              pageCount={pagination.pageCount}
+              onPageSizeChange={(size) => {
+                setPageSize(size);
+                setPage(0);
+              }}
+              onPrevious={() => setPage((current) => Math.max(0, pagination.safePage - 1))}
+              onNext={() =>
+                setPage((current) => Math.min(pagination.pageCount - 1, pagination.safePage + 1))
+              }
+            />
+          </div>
+        </>
       )}
     </div>
   );

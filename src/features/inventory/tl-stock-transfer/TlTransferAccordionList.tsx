@@ -530,7 +530,7 @@ function TlTransferExpandedPanel({
                 <p className="mt-1 whitespace-pre-wrap">{adminNotes || '—'}</p>
               </div>
               <div className="rounded-md border px-3 py-2.5 text-sm">
-                <p className="text-xs text-muted-foreground">Dispatcher notes</p>
+                <p className="text-xs text-muted-foreground">Delivery/Courier</p>
                 <p className="mt-1 whitespace-pre-wrap">{dispatcherNotes || '—'}</p>
               </div>
               {group.rejection_reason ? (

@@ -188,7 +188,7 @@ function EventIcon({ tone }: { tone: Tone }) {
   return <Clock className="h-3.5 w-3.5" />;
 }
 
-function orderListPath(role: string | undefined, ownOrder: boolean, orderNumber: string) {
+export function orderListPath(role: string | undefined, ownOrder: boolean, orderNumber: string) {
   const q = encodeURIComponent(orderNumber);
   if (role === 'super_admin' || role === 'finance' || role === 'accounting' || role === 'admin') {
     return `/orders?q=${q}`;

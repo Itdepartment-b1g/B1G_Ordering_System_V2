@@ -1068,16 +1068,13 @@ BEGIN
 
   v_label := v_header.consignment_number || ' payment ' || v_payment_no::text;
 
+  -- Match normal ORD staging. Cash/cheque always start unremitted, including team leaders.
   IF p_payment_method IN ('BANK_TRANSFER', 'GCASH') THEN
     v_stage := 'finance_pending';
-    v_remitted := false;
-  ELSIF v_header.agent_role = 'team_leader' THEN
-    v_stage := 'agent_pending';
-    v_remitted := true;
   ELSE
     v_stage := 'agent_pending';
-    v_remitted := false;
   END IF;
+  v_remitted := false;
 
   SELECT public.generate_order_number(v_header.company_id) INTO v_order_number;
 
@@ -1110,7 +1107,7 @@ BEGIN
     v_header.agent_id,
     v_header.client_id,
     v_client_account,
-    v_header.order_date,
+    (timezone('Asia/Manila', v_pay.created_at))::date,
     v_subtotal,
     0,
     0,
@@ -1126,7 +1123,7 @@ BEGIN
     v_bank,
     p_payment_proof_url,
     'FULL',
-    '[]'::jsonb,
+    NULL,
     'pending',
     v_stage,
     v_remitted,
@@ -1134,18 +1131,20 @@ BEGIN
   )
   RETURNING id INTO v_order_id;
 
+  -- Consignment keeps batch lines separate. The ORD merges the same variant at the same price.
   FOR v_line IN
     SELECT
       pi.variant_id,
-      pi.quantity,
+      SUM(pi.quantity)::integer AS quantity,
       pi.unit_price,
-      pi.amount,
-      COALESCE(oi.selling_price, 0) AS selling_price,
-      COALESCE(oi.dsp_price, 0) AS dsp_price,
-      COALESCE(oi.rsp_price, 0) AS rsp_price
+      SUM(pi.amount)::numeric(12,2) AS amount,
+      MAX(COALESCE(oi.selling_price, 0)) AS selling_price,
+      MAX(COALESCE(oi.dsp_price, 0)) AS dsp_price,
+      MAX(COALESCE(oi.rsp_price, 0)) AS rsp_price
     FROM public.consignment_payment_items pi
     JOIN public.consignment_order_items oi ON oi.id = pi.consignment_order_item_id
     WHERE pi.payment_id = v_pay.id
+    GROUP BY pi.variant_id, pi.unit_price
   LOOP
     INSERT INTO public.client_order_items (
       company_id,
@@ -1168,18 +1167,47 @@ BEGIN
       v_line.rsp_price,
       v_line.amount
     );
+
+    -- Log the sale like a normal ORD. Stock was already deducted on float/reorder.
+    INSERT INTO public.inventory_transactions (
+      company_id,
+      variant_id,
+      transaction_type,
+      quantity,
+      from_location,
+      to_location,
+      reference_type,
+      reference_id,
+      performed_by,
+      notes,
+      created_at
+    ) VALUES (
+      v_header.company_id,
+      v_line.variant_id,
+      'order_fulfilled',
+      v_line.quantity,
+      'agent_inventory:' || v_header.agent_id::text,
+      'client_sale',
+      'client_order',
+      v_order_id,
+      v_user_id,
+      'Client order ' || v_order_number || ' — converted from consignment ' || v_label,
+      NOW()
+    );
+
     v_item_count := v_item_count + 1;
   END LOOP;
 
-  IF v_remitted AND p_payment_method IN ('CASH', 'CHEQUE') THEN
+  -- Same as a normal team-leader cash/cheque ORD: open a remittance deposit, leave remitted false.
+  IF v_header.agent_role = 'team_leader' AND p_payment_method IN ('CASH', 'CHEQUE') THEN
     IF p_payment_method = 'CHEQUE' THEN
       v_deposit_type := 'CHEQUE';
       v_bank_account := 'Cheque Remittance';
-      v_reference := 'CS-CHQ-' || to_char(CURRENT_DATE, 'YYYYMMDD') || '-' || substring(replace(v_order_id::text, '-', ''), 1, 12);
+      v_reference := 'ORDER-CHEQUE-' || to_char(CURRENT_DATE, 'YYYYMMDD') || '-' || right(v_order_number, 6);
     ELSE
       v_deposit_type := 'CASH';
       v_bank_account := 'Cash Remittance';
-      v_reference := 'CS-CASH-' || to_char(CURRENT_DATE, 'YYYYMMDD') || '-' || substring(replace(v_order_id::text, '-', ''), 1, 12);
+      v_reference := 'ORDER-CASH-' || to_char(CURRENT_DATE, 'YYYYMMDD') || '-' || right(v_order_number, 6);
     END IF;
 
     INSERT INTO public.cash_deposits (
@@ -1203,39 +1231,13 @@ BEGIN
       CURRENT_DATE,
       'pending_verification',
       v_deposit_type,
-      'Opened from consignment ' || v_label || ' so the team leader can record the deposit without an agent remittance.'
+      'Opened from consignment ' || v_label || ' for the team leader cash/cheque deposit workflow.'
     )
     RETURNING id INTO v_deposit_id;
 
     UPDATE public.client_orders
     SET deposit_id = v_deposit_id, updated_at = now()
     WHERE id = v_order_id;
-
-    INSERT INTO public.financial_transactions (
-      company_id,
-      transaction_date,
-      transaction_type,
-      category,
-      amount,
-      reference_type,
-      reference_id,
-      agent_id,
-      description,
-      status,
-      created_by
-    ) VALUES (
-      v_header.company_id,
-      CURRENT_DATE,
-      'revenue',
-      'cash_deposit',
-      v_subtotal,
-      'cash_deposit',
-      v_deposit_id,
-      v_header.agent_id,
-      format('Consignment deposit: %s', v_reference),
-      'pending',
-      v_user_id
-    );
   END IF;
 
   UPDATE public.consignment_payments

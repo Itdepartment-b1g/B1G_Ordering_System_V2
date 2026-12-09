@@ -22,7 +22,11 @@ import {
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/features/auth';
 import { useAgentInventory } from '@/features/inventory/hooks';
+import { sendNotification, sendNotificationToCompanyRoles } from '@/features/shared/lib/notification.helpers';
+import { supabase } from '@/lib/supabase';
 import { Expand, Loader2, Printer, RefreshCw } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { orderListPath } from './ConsignmentTimelineDialog';
 import {
   generateAndOpenConsignmentPaymentPrint,
   generateAndOpenConsignmentPrint,
@@ -61,6 +65,7 @@ interface ConsignmentDetailDialogProps {
 
 export function ConsignmentDetailDialog({ consignment, onOpenChange, onChanged }: ConsignmentDetailDialogProps) {
   const { user, impersonatedCompany } = useAuth();
+  const navigate = useNavigate();
   const { toast } = useToast();
   const { refreshInventory } = useAgentInventory();
   const [payQty, setPayQty] = useState<Record<string, number>>({});
@@ -333,7 +338,43 @@ export function ConsignmentDetailDialog({ consignment, onOpenChange, onChanged }
         signatureUrl,
         notes: convertNotes,
       });
+      const orderId = String(result.data?.order_id || '');
       const orderNumber = String(result.data?.order_number || '');
+
+      if (orderId && consignment.company_id) {
+        try {
+          await sendNotificationToCompanyRoles({
+            companyId: consignment.company_id,
+            roles: ['admin', 'finance', 'super_admin', 'system_administrator'],
+            type: 'order_created',
+            title: 'New Order Created',
+            message: `${consignment.agent_name || 'A sales agent'} created order #${orderNumber}.`,
+            referenceType: 'client_order',
+            referenceId: orderId,
+          });
+
+          const { data: leaderRow } = await supabase
+            .from('leader_teams')
+            .select('leader_id')
+            .eq('agent_id', consignment.agent_id)
+            .maybeSingle();
+
+          if (leaderRow?.leader_id) {
+            await sendNotification({
+              userId: leaderRow.leader_id,
+              companyId: consignment.company_id,
+              type: 'order_created',
+              title: 'New Order Created',
+              message: `${consignment.agent_name || 'Your team member'} created order #${orderNumber}.`,
+              referenceType: 'client_order',
+              referenceId: orderId,
+            });
+          }
+        } catch (notifyError) {
+          console.warn('Order created notification failed (non-blocking):', notifyError);
+        }
+      }
+
       toast({
         title: 'Order created',
         description: orderNumber
@@ -711,9 +752,27 @@ export function ConsignmentDetailDialog({ consignment, onOpenChange, onChanged }
                               Payment {index + 1} · {money(payment.amount)} · {payment.quantity_settled} pcs
                             </span>
                             {payment.client_order_number ? (
-                              <Badge variant="outline" className="border-violet-200 bg-violet-50 text-violet-700">
-                                Order {payment.client_order_number}
-                              </Badge>
+                              <button
+                                type="button"
+                                className="inline-flex"
+                                title={`Open ${payment.client_order_number}`}
+                                onClick={() => {
+                                  const path = orderListPath(
+                                    user?.role,
+                                    consignment.agent_id === user?.id,
+                                    payment.client_order_number!,
+                                  );
+                                  onOpenChange(false);
+                                  navigate(path);
+                                }}
+                              >
+                                <Badge
+                                  variant="outline"
+                                  className="cursor-pointer border-violet-200 bg-violet-50 text-violet-700 underline-offset-2 hover:underline"
+                                >
+                                  Order {payment.client_order_number}
+                                </Badge>
+                              </button>
                             ) : (
                               <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-800">
                                 Needs an order

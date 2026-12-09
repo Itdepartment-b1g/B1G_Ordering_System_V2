@@ -345,6 +345,7 @@ function itemDescription(item: {
 
 function buildConsignmentHtml(consignment: ConsignmentOrder): string {
   const number = escapeHtml(consignment.consignment_number);
+  const generatedAt = formatDateTime(new Date().toISOString());
   const showReturned = consignment.status === 'closed' || consignment.quantity_returned > 0;
 
   const itemRows =
@@ -406,6 +407,10 @@ function buildConsignmentHtml(consignment: ConsignmentOrder): string {
       <span class="label">CLIENT:</span>
       <span class="value">${escapeHtml(consignment.client_name)}</span>
     </div>
+    <div class="dr-number-row">
+      <span class="label">GENERATED:</span>
+      <span class="value"><b>${escapeHtml(generatedAt)}</b></span>
+    </div>
     <table class="items-table">
       <thead>
         <tr>
@@ -443,13 +448,14 @@ function buildConsignmentHtml(consignment: ConsignmentOrder): string {
       ${detailField('STATUS:', escapeHtml(statusLabel(consignment)))}
       ${detailField('AMOUNT TOTAL:', escapeHtml(fmtMoney(consignment.amount_total)))}
       ${detailField('AMOUNT PAID:', escapeHtml(fmtMoney(consignment.amount_paid)))}
+      ${detailField('GENERATED:', `<b>${escapeHtml(generatedAt)}</b>`)}
       ${
         consignment.notes?.trim()
           ? detailField('NOTES:', escapeHtml(consignment.notes.trim()))
           : ''
       }
     </div>${buildHistoryHtml(consignment)}${buildPaymentOrdersHtml(consignment)}
-    <div class="footer-note">Consignment · printed ${escapeHtml(formatDateTime(new Date().toISOString()))}</div>
+    <div class="footer-note">Generated · ${escapeHtml(generatedAt)}</div>
   </div>
 </body>
 </html>`;
@@ -462,6 +468,7 @@ function buildPaymentHtml(
 ): string {
   const number = escapeHtml(consignment.consignment_number);
   const paymentNo = `Payment ${paymentIndex + 1}`;
+  const generatedAt = formatDateTime(new Date().toISOString());
 
   const itemRows =
     payment.lines
@@ -535,6 +542,10 @@ function buildPaymentHtml(
       <span class="label">PAYMENT:</span>
       <span class="value">${escapeHtml(paymentNo)}</span>
     </div>
+    <div class="dr-number-row">
+      <span class="label">GENERATED:</span>
+      <span class="value"><b>${escapeHtml(generatedAt)}</b></span>
+    </div>
     <table class="items-table">
       <thead>
         <tr>
@@ -561,6 +572,7 @@ function buildPaymentHtml(
       ${detailField('RECORDED BY:', escapeHtml(payment.recorded_by_name))}
       ${detailField('RECORDED AT:', escapeHtml(formatDateTime(payment.created_at)))}
       ${detailField('ORDER:', escapeHtml(payment.client_order_number || 'Not turned into an order yet'))}
+      ${detailField('GENERATED:', `<b>${escapeHtml(generatedAt)}</b>`)}
       ${
         payment.notes?.trim()
           ? detailField('NOTES:', escapeHtml(payment.notes.trim()))
@@ -568,7 +580,7 @@ function buildPaymentHtml(
       }
       ${proofBlock}
     </div>
-    <div class="footer-note">Consignment payment · printed ${escapeHtml(formatDateTime(new Date().toISOString()))}</div>
+    <div class="footer-note">Generated · ${escapeHtml(generatedAt)}</div>
   </div>
 </body>
 </html>`;
