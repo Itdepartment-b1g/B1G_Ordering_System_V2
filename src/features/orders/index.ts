@@ -1,6 +1,7 @@
 export { default as OrdersPage } from './OrdersPage';
 export { default as PurchaseOrdersPage } from './PurchaseOrdersPage';
 export { default as MyOrdersPage } from './MyOrdersPage';
+export { default as ConsignmentsPage } from './consignment/ConsignmentsPage';
 export { default as BrandsPage } from './BrandsPage';
 export { default as SuppliersPage } from './SuppliersPage';
 export { default as ClientOrderReturnsPage } from './client-returns/ClientOrderReturnsPage';

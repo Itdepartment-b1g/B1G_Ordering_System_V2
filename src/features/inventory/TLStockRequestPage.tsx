@@ -457,7 +457,7 @@ export default function TLStockRequestPage() {
           <Tabs value={activeTab} onValueChange={handleTabChange} className="space-y-4">
             <TabsList className="grid w-full grid-cols-2 sm:grid-cols-4 sm:w-auto sm:inline-flex">
               <TabsTrigger value="incoming" className="gap-2">
-                Incoming
+                For Dispatch
                 {incomingCount > 0 ? (
                   <Badge variant="secondary" className="h-5 min-w-5 px-1.5">
                     {incomingCount}

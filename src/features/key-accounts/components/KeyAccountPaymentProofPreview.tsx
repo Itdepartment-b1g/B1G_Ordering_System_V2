@@ -99,6 +99,7 @@ export function KeyAccountPaymentProofUploadField({
   const { toast } = useToast();
   const inputRef = useRef<HTMLInputElement>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [fullOpen, setFullOpen] = useState(false);
 
   useEffect(() => {
     if (!file) {
@@ -136,6 +137,8 @@ export function KeyAccountPaymentProofUploadField({
     onFileChange(selected);
   };
 
+  const canViewFull = Boolean(file && previewUrl && isPaymentProofImage(file));
+
   return (
     <div className="space-y-2">
       <Label htmlFor={inputId}>{label}</Label>
@@ -153,10 +156,18 @@ export function KeyAccountPaymentProofUploadField({
               <p className="text-sm font-medium truncate">{file.name}</p>
               <p className="text-xs text-muted-foreground">{(file.size / 1024).toFixed(1)} KB</p>
             </div>
-            <Button type="button" variant="outline" size="sm" onClick={clearFile}>
-              <X className="h-3 w-3 mr-1" />
-              Remove
-            </Button>
+            <div className="flex items-center gap-2">
+              {canViewFull ? (
+                <Button type="button" variant="outline" size="sm" onClick={() => setFullOpen(true)}>
+                  <Expand className="h-3 w-3 mr-1" />
+                  View full
+                </Button>
+              ) : null}
+              <Button type="button" variant="outline" size="sm" onClick={clearFile}>
+                <X className="h-3 w-3 mr-1" />
+                Remove
+              </Button>
+            </div>
           </div>
           <div className="space-y-2">
             <Label className="text-xs text-muted-foreground">Preview</Label>
@@ -166,10 +177,30 @@ export function KeyAccountPaymentProofUploadField({
               isPdf={isPaymentProofPdf(file)}
               maxImageHeightClass={maxImageHeightClass}
               iframeHeightClass={iframeHeightClass}
+              onImageClick={canViewFull ? () => setFullOpen(true) : undefined}
             />
           </div>
         </div>
       ) : null}
+
+      <Dialog open={fullOpen} onOpenChange={setFullOpen}>
+        <DialogContent className="max-w-4xl w-[95vw] p-0 overflow-hidden">
+          <DialogHeader className="px-6 pt-6 pb-2">
+            <DialogTitle>{label}</DialogTitle>
+          </DialogHeader>
+          {previewUrl ? (
+            <div className="px-6 pb-6">
+              <div className="rounded-md border bg-muted/20 overflow-auto max-h-[80vh] flex items-center justify-center p-2">
+                <img
+                  src={previewUrl}
+                  alt={label}
+                  className="max-w-full max-h-[75vh] w-auto h-auto object-contain"
+                />
+              </div>
+            </div>
+          ) : null}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

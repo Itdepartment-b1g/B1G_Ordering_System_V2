@@ -44,6 +44,7 @@ import {
   Book,
   CheckCircle2,
   ArrowRightLeft,
+  HandCoins,
 } from 'lucide-react';
 import {
   Sidebar,
@@ -286,6 +287,7 @@ const agentMenuItems: MenuItem[] = [
   { title: 'Price History', url: '/inventory/price-history', icon: History },
   { title: 'My Clients', url: '/my-clients', icon: ShoppingBag },
   { title: 'My Orders', url: '/my-orders', icon: ShoppingCart },
+  { title: 'Consignments', url: '/consignments', icon: HandCoins },
   { title: 'Client Returns', url: '/client-order-returns', icon: RotateCcw },
   { title: 'My Activity', url: '/system-history', icon: History },
   { title: 'Calendar', url: '/calendar', icon: Calendar },
@@ -339,6 +341,7 @@ const leaderMenuItems: MenuItem[] = [
   { title:  "My Team's Attendance", url: '/team-attendances', icon: Calendar},
   { title: "My Allocation History", url: '/leader-allocation-history', icon: Package2Icon },
   { title: 'My Orders', url: '/my-orders', icon: ShoppingCart },
+  { title: 'Consignments', url: '/consignments', icon: HandCoins },
   { title: 'Client Returns', url: '/client-order-returns', icon: RotateCcw },
   { title: 'Order Management', url: '/leader-orders', icon: FileText },
   { title: 'Team Activity', url: '/system-history', icon: History },
@@ -438,6 +441,7 @@ const financeMenuItems: MenuItem[] = [
     submenu: [
       { title: 'Finance Page', url: '/finance', icon: DollarSign },
       { title: 'Order List', url: '/orders', icon: ShoppingCart },
+      { title: 'Consignments', url: '/consignments', icon: HandCoins },
       { title: 'Client Refunds', url: '/finance/refunds', icon: BanknoteIcon },
       { title: 'Cash Deposits', url: '/inventory/cash-deposits', icon: BanknoteIcon },
       { title: 'Payment Settings', url: '/finance/payment-settings', icon: CreditCard },
@@ -461,6 +465,7 @@ const accountingMenuItems: MenuItem[] = [
     submenu: [
       { title: 'Finance Page', url: '/finance', icon: DollarSign },
       { title: 'Order List', url: '/orders', icon: ShoppingCart },
+      { title: 'Consignments', url: '/consignments', icon: HandCoins },
       { title: 'Client Refunds', url: '/finance/refunds', icon: BanknoteIcon },
       { title: 'Cash Deposits', url: '/inventory/cash-deposits', icon: BanknoteIcon },
       { title: 'Physical Count', url: '/inventory/physical-count', icon: ClipboardCheck },
@@ -523,6 +528,7 @@ const superAdminMenuItems: MenuItem[] = [
     submenu: [
       { title: 'Finance Page', url: '/finance', icon: DollarSign },
       { title: 'Order List', url: '/orders', icon: ShoppingCart },
+      { title: 'Consignments', url: '/consignments', icon: HandCoins },
       { title: 'Client Refunds', url: '/finance/refunds', icon: BanknoteIcon },
       { title: 'Cash Deposits', url: '/inventory/cash-deposits', icon: BanknoteIcon },
       { title: 'Payment Settings', url: '/finance/payment-settings', icon: CreditCard },

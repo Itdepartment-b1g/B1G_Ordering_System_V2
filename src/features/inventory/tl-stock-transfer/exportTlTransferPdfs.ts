@@ -497,7 +497,7 @@ function buildTransferRequestHtml(options: TlStockTransferRequestPdfOptions): st
       ${detailField('STATUS', escapeHtml(options.statusLabel))}
       ${detailField('REQUEST NOTES', noteValue(options.notes))}
       ${detailField('ADMIN NOTES', noteValue(options.adminNotes))}
-      ${detailField('DISPATCHER NOTES', noteValue(options.dispatcherNotes))}
+      ${detailField('DELIVERY/COURIER', noteValue(options.dispatcherNotes))}
       ${detailField('REJECTION REASON', noteValue(options.rejectionReason))}
     </div>
   </div>

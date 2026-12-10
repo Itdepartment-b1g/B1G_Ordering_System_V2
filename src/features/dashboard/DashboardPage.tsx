@@ -1,6 +1,6 @@
 import { useAuth } from '@/features/auth';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { TrendingUp, Users, Package, DollarSign, CheckCircle, XCircle, Bell, AlertCircle, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Clock, Calendar, ArrowRight, ShoppingCart, Loader2, Receipt } from 'lucide-react';
+import { TrendingUp, Users, Package, DollarSign, CheckCircle, XCircle, Bell, AlertCircle, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Clock, Calendar, ArrowRight, ShoppingCart, Loader2, Receipt, HandCoins } from 'lucide-react';
 import { useState, useEffect, useMemo } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { Badge } from '@/components/ui/badge';
@@ -88,8 +88,18 @@ export default function DashboardPage() {
     pendingRequests = 0,
     teamRevenue = 0,
     pendingStockRequests = [],
-    recentRemittances = []
+    recentRemittances = [],
+    myPendingSales = 0,
+    teamPendingSales = 0,
+    needDepositCount = 0,
+    needDepositAmount = 0,
+    isStandardAccounts: leaderIsStandardAccounts = false,
+    consignmentActive: leaderConsignmentActive = 0,
+    consignmentOpen: leaderConsignmentOpen = 0,
+    consignmentPartial: leaderConsignmentPartial = 0,
+    consignmentSettled: leaderConsignmentSettled = 0,
   } = leaderStats || {};
+  const leaderPendingSalesTotal = myPendingSales + teamPendingSales;
 
   const {
     myOrders = 0,
@@ -101,6 +111,11 @@ export default function DashboardPage() {
     pendingSalesNeedsRevision = 0,
     cashChequeOrdersCount = 0,
     cashChequeAmount = 0,
+    isStandardAccounts = false,
+    consignmentActive = 0,
+    consignmentOpen = 0,
+    consignmentPartial = 0,
+    consignmentSettled = 0,
     myCommission = 0
   } = agentStats || {};
 
@@ -436,19 +451,166 @@ export default function DashboardPage() {
             </Card>
           </div>
 
-          {/* Team Revenue Card */}
-          {teamRevenue > 0 && (
+          {/* Team Revenue + Pending Sales + Need to Deposit (+ Consignments) */}
+          <div
+            className={`grid grid-cols-1 sm:grid-cols-2 gap-3 md:gap-4 ${
+              leaderIsStandardAccounts ? 'xl:grid-cols-4' : 'lg:grid-cols-3'
+            }`}
+          >
             <Card className="border-l-4 border-l-primary">
-              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                <CardTitle className="text-sm font-medium">Team Revenue</CardTitle>
-                <DollarSign className="h-4 w-4 text-muted-foreground" />
+              <CardHeader className="flex flex-row items-start justify-between space-y-0 pb-2">
+                <div className="space-y-1 pr-2">
+                  <CardTitle className="text-sm font-medium">Team Revenue</CardTitle>
+                </div>
+                <DollarSign className="h-4 w-4 text-muted-foreground shrink-0" />
               </CardHeader>
               <CardContent>
-                <div className="text-xl md:text-2xl font-bold">₱{teamRevenue.toLocaleString()}</div>
-                <p className="text-xs text-muted-foreground mt-1">Total revenue from team orders</p>
+                <div className="text-xl md:text-2xl font-bold">
+                  ₱{teamRevenue.toLocaleString()}
+                </div>
+                <p className="text-xs text-muted-foreground mt-1">
+                  All team member orders (any status)
+                </p>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Does not include your own sales
+                </p>
               </CardContent>
             </Card>
-          )}
+
+            <Card
+              className={`border-l-4 border-l-yellow-500 transition-colors ${
+                leaderPendingSalesTotal > 0 ? 'cursor-pointer hover:bg-amber-50/40' : ''
+              }`}
+              role={leaderPendingSalesTotal > 0 ? 'button' : undefined}
+              tabIndex={leaderPendingSalesTotal > 0 ? 0 : undefined}
+              onClick={() => {
+                if (leaderPendingSalesTotal > 0) navigate('/orders');
+              }}
+              onKeyDown={(e) => {
+                if ((e.key === 'Enter' || e.key === ' ') && leaderPendingSalesTotal > 0) {
+                  e.preventDefault();
+                  navigate('/orders');
+                }
+              }}
+            >
+              <CardHeader className="flex flex-row items-start justify-between space-y-0 pb-2">
+                <div className="space-y-1 pr-2">
+                  <CardTitle className="text-sm font-medium">Pending Sales</CardTitle>
+                </div>
+                <Clock className="h-4 w-4 text-yellow-600 shrink-0" />
+              </CardHeader>
+              <CardContent>
+                <div className="text-xl md:text-2xl font-bold text-yellow-600">
+                  ₱{leaderPendingSalesTotal.toLocaleString()}
+                </div>
+                <p className="text-xs text-muted-foreground leading-snug mt-1">
+                  My pending ₱{myPendingSales.toLocaleString()}
+                  {' · '}
+                  Team pending ₱{teamPendingSales.toLocaleString()}
+                </p>
+                <p className="text-xs text-muted-foreground mt-1">Awaiting approval</p>
+                {leaderPendingSalesTotal > 0 ? (
+                  <p className="mt-3 text-xs font-medium text-yellow-700 flex items-center gap-1">
+                    Click to view pending orders
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </p>
+                ) : (
+                  <p className="mt-3 text-xs text-muted-foreground">No pending sales</p>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card
+              className={`border-l-4 border-l-green-500 transition-colors ${
+                needDepositCount > 0 ? 'cursor-pointer hover:bg-green-50/40' : ''
+              }`}
+              role={needDepositCount > 0 ? 'button' : undefined}
+              tabIndex={needDepositCount > 0 ? 0 : undefined}
+              onClick={() => {
+                if (needDepositCount > 0) navigate('/inventory/cash-deposits');
+              }}
+              onKeyDown={(e) => {
+                if ((e.key === 'Enter' || e.key === ' ') && needDepositCount > 0) {
+                  e.preventDefault();
+                  navigate('/inventory/cash-deposits');
+                }
+              }}
+            >
+              <CardHeader className="flex flex-row items-start justify-between space-y-0 pb-2">
+                <div className="space-y-1 pr-2">
+                  <CardTitle className="text-sm font-medium">Need to Deposit</CardTitle>
+                </div>
+                <Receipt className="h-4 w-4 text-green-600 shrink-0" />
+              </CardHeader>
+              <CardContent>
+                <div className="text-xl md:text-2xl font-bold text-green-700">
+                  ₱{needDepositAmount.toLocaleString()}
+                </div>
+                <p className="text-xs text-muted-foreground mt-1">
+                  {needDepositCount === 1
+                    ? '1 cash deposit pending'
+                    : `${needDepositCount} cash deposits pending`}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  After team remittance / your cash sales
+                </p>
+                {needDepositCount > 0 ? (
+                  <p className="mt-3 text-xs font-medium text-green-700 flex items-center gap-1">
+                    Click to open cash deposits
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </p>
+                ) : (
+                  <p className="mt-3 text-xs text-muted-foreground">Nothing to deposit right now</p>
+                )}
+              </CardContent>
+            </Card>
+
+            {leaderIsStandardAccounts && (
+              <Card
+                className={`border-l-4 border-l-blue-500 transition-colors ${
+                  leaderConsignmentActive > 0 ? 'cursor-pointer hover:bg-blue-50/40' : ''
+                }`}
+                role={leaderConsignmentActive > 0 ? 'button' : undefined}
+                tabIndex={leaderConsignmentActive > 0 ? 0 : undefined}
+                onClick={() => {
+                  if (leaderConsignmentActive > 0) navigate('/consignments');
+                }}
+                onKeyDown={(e) => {
+                  if ((e.key === 'Enter' || e.key === ' ') && leaderConsignmentActive > 0) {
+                    e.preventDefault();
+                    navigate('/consignments');
+                  }
+                }}
+              >
+                <CardHeader className="flex flex-row items-start justify-between space-y-0 pb-2">
+                  <div className="space-y-1 pr-2">
+                    <CardTitle className="text-sm font-medium">Consignments</CardTitle>
+                  </div>
+                  <HandCoins className="h-4 w-4 text-blue-600 shrink-0" />
+                </CardHeader>
+                <CardContent>
+                  <div className="text-xl md:text-2xl font-bold text-blue-700">
+                    {leaderConsignmentActive}
+                  </div>
+                  <p className="text-xs text-muted-foreground leading-snug mt-1">
+                    Open {leaderConsignmentOpen} · Partial {leaderConsignmentPartial} · Settled{' '}
+                    {leaderConsignmentSettled}
+                  </p>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    You + team (not converted)
+                  </p>
+                  {leaderConsignmentActive > 0 ? (
+                    <p className="mt-3 text-xs font-medium text-blue-700 flex items-center gap-1">
+                      Click to view consignments
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </p>
+                  ) : (
+                    <p className="mt-3 text-xs text-muted-foreground">No active consignments</p>
+                  )}
+                </CardContent>
+              </Card>
+            )}
+          </div>
 
           {/* Pending Actions */}
           <Card>
@@ -631,8 +793,12 @@ export default function DashboardPage() {
             </Card>
           </div>
 
-          {/* Pending Sales + To Remit */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 md:gap-4">
+          {/* Pending Sales + To Remit (+ Consignments for Standard Accounts) */}
+          <div
+            className={`grid grid-cols-1 sm:grid-cols-2 gap-3 md:gap-4 ${
+              isStandardAccounts ? 'lg:grid-cols-3' : ''
+            }`}
+          >
             <Card
               className={`border-l-4 border-l-yellow-500 transition-colors ${
                 pendingSales > 0 ? 'cursor-pointer hover:bg-amber-50/40' : ''
@@ -732,6 +898,51 @@ export default function DashboardPage() {
                 </Button>
               </CardContent>
             </Card>
+
+            {isStandardAccounts && (
+              <Card
+                className={`border-l-4 border-l-blue-500 transition-colors ${
+                  consignmentActive > 0 ? 'cursor-pointer hover:bg-blue-50/40' : ''
+                }`}
+                role={consignmentActive > 0 ? 'button' : undefined}
+                tabIndex={consignmentActive > 0 ? 0 : undefined}
+                onClick={() => {
+                  if (consignmentActive > 0) navigate('/consignments');
+                }}
+                onKeyDown={(e) => {
+                  if ((e.key === 'Enter' || e.key === ' ') && consignmentActive > 0) {
+                    e.preventDefault();
+                    navigate('/consignments');
+                  }
+                }}
+              >
+                <CardHeader className="flex flex-row items-start justify-between space-y-0 pb-2">
+                  <div className="space-y-1 pr-2">
+                    <CardTitle className="text-sm font-medium">Consignments</CardTitle>
+                  </div>
+                  <HandCoins className="h-4 w-4 text-blue-600 shrink-0" />
+                </CardHeader>
+                <CardContent>
+                  <div className="text-xl md:text-2xl font-bold text-blue-700">
+                    {consignmentActive}
+                  </div>
+                  <p className="text-xs text-muted-foreground leading-snug mt-1">
+                    Open {consignmentOpen} · Partial {consignmentPartial} · Settled {consignmentSettled}
+                  </p>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Active floating stock (not converted)
+                  </p>
+                  {consignmentActive > 0 ? (
+                    <p className="mt-3 text-xs font-medium text-blue-700 flex items-center gap-1">
+                      Click to view consignments
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </p>
+                  ) : (
+                    <p className="mt-3 text-xs text-muted-foreground">No active consignments</p>
+                  )}
+                </CardContent>
+              </Card>
+            )}
           </div>
 
           {/* Recent Activity Table */}

@@ -121,7 +121,7 @@ export function useLeaderStats() {
     const queryClient = useQueryClient();
 
     const query = useQuery({
-        queryKey: ['leader_stats', user?.id],
+        queryKey: ['leader_stats', user?.id, 'v2'],
         enabled: !!user?.id && user?.role === 'team_leader',
         queryFn: async () => {
             if (!user?.id) return null;
@@ -134,42 +134,38 @@ export function useLeaderStats() {
 
             if (teamError) throw teamError;
 
-            const teamMemberIds = (teamData || []).map(t => t.agent_id);
+            const teamMemberIds = (teamData || []).map((t) => t.agent_id);
+            const scopeAgentIds = Array.from(new Set([...teamMemberIds, user.id]));
 
-            if (teamMemberIds.length === 0) {
-                return {
-                    teamMembers: 0,
-                    teamOrders: 0,
-                    teamClients: 0,
-                    pendingRequests: 0,
-                    teamRevenue: 0,
-                    todayOrders: 0,
-                    todayRevenue: 0,
-                    weekOrders: 0,
-                    weekRevenue: 0,
-                    pendingLeaderOrders: 0,
-                    approvedOrdersCount: 0,
-                    pendingStockRequests: [],
-                    recentRemittances: []
-                };
-            }
+            const emptyTeamQueries = teamMemberIds.length === 0;
 
-            // Run all queries in parallel for performance
-            const [ordersResult, clientsResult, requestsResult, remittancesResult] = await Promise.all([
-                // Get team orders
-                supabase
-                    .from('client_orders')
-                    .select('id, total_amount, status, created_at, stage, order_number, agent_id, profiles!client_orders_agent_id_fkey(full_name)')
-                    .in('agent_id', teamMemberIds),
-                // Get team clients
-                supabase
-                    .from('clients')
-                    .select('id')
-                    .in('agent_id', teamMemberIds),
-                // Get pending stock requests
-                supabase
-                    .from('stock_requests')
-                    .select(`
+            const [
+                ordersResult,
+                clientsResult,
+                requestsResult,
+                remittancesResult,
+                myOrdersResult,
+                companyResult,
+                consignmentsResult,
+                depositsResult,
+            ] = await Promise.all([
+                emptyTeamQueries
+                    ? Promise.resolve({ data: [] as any[], error: null })
+                    : supabase
+                          .from('client_orders')
+                          .select(
+                              'id, total_amount, status, created_at, stage, order_number, agent_id, profiles!client_orders_agent_id_fkey(full_name)'
+                          )
+                          .in('agent_id', teamMemberIds),
+                emptyTeamQueries
+                    ? Promise.resolve({ data: [] as any[], error: null })
+                    : supabase.from('clients').select('id').in('agent_id', teamMemberIds),
+                emptyTeamQueries
+                    ? Promise.resolve({ data: [] as any[], error: null })
+                    : supabase
+                          .from('stock_requests')
+                          .select(
+                              `
                     id,
                     request_number,
                     requested_quantity,
@@ -178,14 +174,17 @@ export function useLeaderStats() {
                     variant_id,
                     profiles!stock_requests_agent_id_fkey(full_name),
                     variants(name, variant_type, brands(name))
-                    `)
-                    .in('agent_id', teamMemberIds)
-                    .eq('status', 'pending')
-                    .order('requested_at', { ascending: false }),
-                // Get recent remittances from sub-team (mobile sales)
-                supabase
-                    .from('remittances_log')
-                    .select(`
+                    `
+                          )
+                          .in('agent_id', teamMemberIds)
+                          .eq('status', 'pending')
+                          .order('requested_at', { ascending: false }),
+                emptyTeamQueries
+                    ? Promise.resolve({ data: [] as any[], error: null })
+                    : supabase
+                          .from('remittances_log')
+                          .select(
+                              `
                         id,
                         remittance_id,
                         agent_id,
@@ -195,41 +194,106 @@ export function useLeaderStats() {
                         remittance_date,
                         status,
                         profiles!remittances_log_agent_id_fkey(full_name)
-                    `)
-                    .eq('leader_id', user.id)
-                    .in('agent_id', teamMemberIds)
-                    .order('remittance_date', { ascending: false })
-                    .limit(10)
+                    `
+                          )
+                          .eq('leader_id', user.id)
+                          .in('agent_id', teamMemberIds)
+                          .order('remittance_date', { ascending: false })
+                          .limit(10),
+                // TL's own orders (for pending sales)
+                supabase
+                    .from('client_orders')
+                    .select('id, total_amount, status, stage')
+                    .eq('agent_id', user.id),
+                user.company_id
+                    ? supabase
+                          .from('companies')
+                          .select('company_account_type')
+                          .eq('id', user.company_id)
+                          .maybeSingle()
+                    : Promise.resolve({ data: null, error: null }),
+                // Own + team consignments still active
+                supabase
+                    .from('consignment_orders')
+                    .select('id, status, agent_id')
+                    .in('agent_id', scopeAgentIds)
+                    .in('status', ['open', 'partial', 'settled']),
+                // Cash still needing bank deposit (after remittance / TL direct sales)
+                supabase
+                    .from('cash_deposits')
+                    .select('id, amount, status, deposit_slip_url, agent_id')
+                    .in('agent_id', scopeAgentIds)
+                    .eq('status', 'pending_verification'),
             ]);
 
             const orders = ordersResult.data || [];
             const clients = clientsResult.data || [];
             const pendingStockRequests = requestsResult.data || [];
             const recentRemittances = remittancesResult.data || [];
+            const myOrders = (myOrdersResult.data || []) as AgentOrderRow[];
+            const consignments = consignmentsResult.data || [];
+            const pendingDeposits = depositsResult.data || [];
 
-            // Process orders data
             const teamRevenue = orders.reduce((sum: number, o: any) => sum + (o.total_amount || 0), 0);
 
             const today = new Date();
             today.setHours(0, 0, 0, 0);
             const todayOrdersData = orders.filter((o: any) => new Date(o.created_at) >= today);
             const todayOrders = todayOrdersData.length;
-            const todayRevenue = todayOrdersData.reduce((sum: number, o: any) => sum + (o.total_amount || 0), 0);
+            const todayRevenue = todayOrdersData.reduce(
+                (sum: number, o: any) => sum + (o.total_amount || 0),
+                0
+            );
 
             const weekAgo = new Date();
             weekAgo.setDate(weekAgo.getDate() - 7);
             weekAgo.setHours(0, 0, 0, 0);
             const weekOrdersData = orders.filter((o: any) => new Date(o.created_at) >= weekAgo);
             const weekOrders = weekOrdersData.length;
-            const weekRevenue = weekOrdersData.reduce((sum: number, o: any) => sum + (o.total_amount || 0), 0);
+            const weekRevenue = weekOrdersData.reduce(
+                (sum: number, o: any) => sum + (o.total_amount || 0),
+                0
+            );
 
-            const pendingLeaderOrders = orders.filter((o: any) =>
-                o.status === 'pending' && o.stage !== 'leader_approved' && o.stage !== 'admin_approved'
+            const teamOrdersAsAgent = orders as AgentOrderRow[];
+            const myPendingPending = sumAgentOrderAmounts(myOrders.filter(isAwaitingApprovalOrder));
+            const myPendingNeedsRevision = sumAgentOrderAmounts(myOrders.filter(isNeedsRevisionOrder));
+            const myPendingSales = myPendingPending + myPendingNeedsRevision;
+
+            const teamPendingPending = sumAgentOrderAmounts(
+                teamOrdersAsAgent.filter(isAwaitingApprovalOrder)
+            );
+            const teamPendingNeedsRevision = sumAgentOrderAmounts(
+                teamOrdersAsAgent.filter(isNeedsRevisionOrder)
+            );
+            const teamPendingSales = teamPendingPending + teamPendingNeedsRevision;
+
+            const pendingLeaderOrders = orders.filter(
+                (o: any) =>
+                    o.status === 'pending' &&
+                    o.stage !== 'leader_approved' &&
+                    o.stage !== 'admin_approved'
             ).length;
 
-            const approvedOrdersCount = orders.filter((o: any) =>
-                o.status === 'approved' || o.stage === 'leader_approved' || o.stage === 'admin_approved'
+            const approvedOrdersCount = orders.filter(
+                (o: any) =>
+                    o.status === 'approved' ||
+                    o.stage === 'leader_approved' ||
+                    o.stage === 'admin_approved'
             ).length;
+
+            const isStandardAccounts =
+                companyResult.data?.company_account_type === 'Standard Accounts';
+            const consignmentOpen = consignments.filter((row) => row.status === 'open').length;
+            const consignmentPartial = consignments.filter((row) => row.status === 'partial').length;
+            const consignmentSettled = consignments.filter((row) => row.status === 'settled').length;
+            const consignmentActive = consignmentOpen + consignmentPartial + consignmentSettled;
+
+            const needDepositCount = pendingDeposits.length;
+            const needDepositAmount = pendingDeposits.reduce(
+                (sum, row) => sum + (Number(row.amount) || 0),
+                0
+            );
 
             return {
                 teamMembers: teamMemberIds.length,
@@ -244,7 +308,20 @@ export function useLeaderStats() {
                 pendingLeaderOrders,
                 approvedOrdersCount,
                 pendingStockRequests,
-                recentRemittances
+                recentRemittances,
+                myPendingSales,
+                myPendingPending,
+                myPendingNeedsRevision,
+                teamPendingSales,
+                teamPendingPending,
+                teamPendingNeedsRevision,
+                needDepositCount,
+                needDepositAmount,
+                isStandardAccounts,
+                consignmentActive,
+                consignmentOpen,
+                consignmentPartial,
+                consignmentSettled,
             };
         },
         staleTime: 1000 * 30, // 30 seconds - more responsive for pending actions
@@ -254,51 +331,59 @@ export function useLeaderStats() {
     useEffect(() => {
         if (!user?.id || user.role !== 'team_leader') return;
 
+        const invalidate = () =>
+            queryClient.invalidateQueries({ queryKey: ['leader_stats', user.id, 'v2'] });
+
         // Handle client_orders changes
         const channel1 = subscribeToTable('client_orders', (payload) => {
             console.log('🔄 [Leader Stats] Client order changed:', payload.eventType);
-            queryClient.invalidateQueries({ queryKey: ['leader_stats', user.id] });
+            invalidate();
         });
 
         // Handle stock_requests changes - CRITICAL for pending actions updates
         const channel2 = subscribeToTable('stock_requests', (payload) => {
             console.log('🔄 [Leader Stats] Stock request changed:', payload.eventType, payload.new || payload.old);
-            
+
             // Check if this is an UPDATE event (approval/rejection)
             if (payload.eventType === 'UPDATE') {
                 const oldStatus = (payload.old as any)?.status;
                 const newStatus = (payload.new as any)?.status;
-                
+
                 // If status changed from pending to something else (approved/fulfilled/rejected)
                 if (oldStatus === 'pending' && newStatus !== 'pending') {
                     console.log('✅ [Leader Stats] Stock request approved/rejected, refreshing dashboard...');
                 }
             }
-            
+
             // Always invalidate and refetch when stock_requests change
-            queryClient.invalidateQueries({ 
-                queryKey: ['leader_stats', user.id],
-                refetchType: 'active' // Force immediate refetch for active queries
+            queryClient.invalidateQueries({
+                queryKey: ['leader_stats', user.id, 'v2'],
+                refetchType: 'active', // Force immediate refetch for active queries
             });
         });
 
         // Handle leader_teams changes
         const channel3 = subscribeToTable('leader_teams', (payload) => {
             console.log('🔄 [Leader Stats] Leader team changed:', payload.eventType);
-            queryClient.invalidateQueries({ queryKey: ['leader_stats', user.id] });
+            invalidate();
         });
 
         // Handle remittances_log changes
         const channel4 = subscribeToTable('remittances_log', (payload) => {
             console.log('🔄 [Leader Stats] Remittance changed:', payload.eventType);
-            queryClient.invalidateQueries({ queryKey: ['leader_stats', user.id] });
+            invalidate();
         });
+
+        const channel5 = subscribeToTable('cash_deposits', invalidate);
+        const channel6 = subscribeToTable('consignment_orders', invalidate);
 
         return () => {
             unsubscribe(channel1);
             unsubscribe(channel2);
             unsubscribe(channel3);
             unsubscribe(channel4);
+            unsubscribe(channel5);
+            unsubscribe(channel6);
         };
     }, [user?.id, user?.role, queryClient]);
 
@@ -411,7 +496,7 @@ export function useAgentStats() {
     const queryClient = useQueryClient();
 
     const query = useQuery({
-        queryKey: ['agent_stats', user?.id, 'v2'],
+        queryKey: ['agent_stats', user?.id, 'v3'],
         enabled: !!user?.id && (user?.role === 'sales_agent' || user?.role === 'mobile_sales'),
         queryFn: async () => {
             if (!user?.id) {
@@ -421,7 +506,7 @@ export function useAgentStats() {
 
             console.log('📊 Fetching agent stats for user:', user.id);
 
-            const [ordersResult, clientsResult] = await Promise.all([
+            const [ordersResult, clientsResult, companyResult, consignmentsResult] = await Promise.all([
                 supabase
                     .from('client_orders')
                     .select(
@@ -444,6 +529,18 @@ export function useAgentStats() {
                     )
                     .eq('agent_id', user.id),
                 supabase.from('clients').select('id').eq('agent_id', user.id),
+                user.company_id
+                    ? supabase
+                          .from('companies')
+                          .select('company_account_type')
+                          .eq('id', user.company_id)
+                          .maybeSingle()
+                    : Promise.resolve({ data: null, error: null }),
+                supabase
+                    .from('consignment_orders')
+                    .select('id, status')
+                    .eq('agent_id', user.id)
+                    .in('status', ['open', 'partial', 'settled']),
             ]);
 
             // Check for errors
@@ -453,9 +550,18 @@ export function useAgentStats() {
             if (clientsResult.error) {
                 console.error('❌ Error fetching clients:', clientsResult.error);
             }
+            if (companyResult.error) {
+                console.error('❌ Error fetching company:', companyResult.error);
+            }
+            if (consignmentsResult.error) {
+                console.error('❌ Error fetching consignments:', consignmentsResult.error);
+            }
 
             const orders = (ordersResult.data || []) as AgentOrderRow[];
             const clients = clientsResult.data;
+            const isStandardAccounts =
+                companyResult.data?.company_account_type === 'Standard Accounts';
+            const consignments = consignmentsResult.data || [];
 
             console.log('📦 Orders fetched:', orders.length, orders);
             console.log('👥 Clients fetched:', clients?.length || 0);
@@ -484,6 +590,11 @@ export function useAgentStats() {
             const { cashChequeOrdersCount, cashChequeAmount } =
                 summarizePendingCashRemittance(orders);
 
+            const consignmentOpen = consignments.filter((row) => row.status === 'open').length;
+            const consignmentPartial = consignments.filter((row) => row.status === 'partial').length;
+            const consignmentSettled = consignments.filter((row) => row.status === 'settled').length;
+            const consignmentActive = consignmentOpen + consignmentPartial + consignmentSettled;
+
             console.log('💰 Sales calculated:', {
                 overallSales,
                 approvedSales: approvedSales + ' (from ' + approvedOrders.length + ' orders)',
@@ -498,6 +609,10 @@ export function useAgentStats() {
                     ' orders)',
                 cashChequeOrdersCount,
                 cashChequeAmount,
+                consignmentActive,
+                consignmentOpen,
+                consignmentPartial,
+                consignmentSettled,
             });
 
             return {
@@ -510,6 +625,11 @@ export function useAgentStats() {
                 pendingSalesNeedsRevision,
                 cashChequeOrdersCount,
                 cashChequeAmount,
+                isStandardAccounts,
+                consignmentActive,
+                consignmentOpen,
+                consignmentPartial,
+                consignmentSettled,
                 myCommission: 0, // Logic not implemented yet as per current code
             };
         },
@@ -519,16 +639,17 @@ export function useAgentStats() {
     useEffect(() => {
         if (!user?.id || (user.role !== 'sales_agent' && user.role !== 'mobile_sales')) return;
 
-        const channel1 = subscribeToTable('client_orders', () =>
-            queryClient.invalidateQueries({ queryKey: ['agent_stats', user.id, 'v2'] })
-        );
-        const channel2 = subscribeToTable('clients', () =>
-            queryClient.invalidateQueries({ queryKey: ['agent_stats', user.id, 'v2'] })
-        );
+        const invalidate = () =>
+            queryClient.invalidateQueries({ queryKey: ['agent_stats', user.id, 'v3'] });
+
+        const channel1 = subscribeToTable('client_orders', invalidate);
+        const channel2 = subscribeToTable('clients', invalidate);
+        const channel3 = subscribeToTable('consignment_orders', invalidate);
 
         return () => {
             unsubscribe(channel1);
             unsubscribe(channel2);
+            unsubscribe(channel3);
         };
     }, [user?.id, user?.role, queryClient]);
 
