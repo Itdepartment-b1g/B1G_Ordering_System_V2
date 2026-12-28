@@ -552,6 +552,7 @@ export interface Client {
   tin?: string;
   tax_status?: "Tax on Sales" | "Tax Exempt";
   shop_type?: string;
+  client_segmentation?: string | null;
   created_at: string;
   updated_at: string;
 }
