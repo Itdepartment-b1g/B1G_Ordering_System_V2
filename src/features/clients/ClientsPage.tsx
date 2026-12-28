@@ -65,6 +65,11 @@ import {
   type ClientListSortContext,
   type ClientListSortKey,
 } from '@/features/clients/utils/clientsListSorting';
+import {
+  CLIENT_SEGMENTATION_OPTIONS,
+  getClientSegmentationLabel,
+  type ClientSegmentation,
+} from '@/features/clients/constants/clientSegmentation';
 import * as XLSX from 'xlsx';
 
 const SUPABASE_PAGE_SIZE = 1000;
@@ -106,6 +111,7 @@ interface Client {
   tax_status?: 'Tax on Sales' | 'Tax Exempt';
   brand_ids?: string[];
   shop_type?: string;
+  client_segmentation?: ClientSegmentation | null;
 }
 
 interface Agent {
@@ -133,6 +139,7 @@ export default function ClientsPage() {
     preset: 'all',
   });
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
+  const [segmentationFilter, setSegmentationFilter] = useState<string>('all');
 
   // Edit Dialog States
   const [editDialogOpen, setEditDialogOpen] = useState(false);
@@ -150,7 +157,8 @@ export default function ClientsPage() {
     category: 'Open' as 'Permanently Closed' | 'Renovating' | 'Open',
     has_forge: false,
     brand_ids: [] as string[],
-    shop_type: ''
+    shop_type: '',
+    client_segmentation: '' as ClientSegmentation | ''
   });
   const [isEditOtherShopType, setIsEditOtherShopType] = useState(false);
   const [editCustomShopType, setEditCustomShopType] = useState('');
@@ -177,7 +185,8 @@ export default function ClientsPage() {
     account_type: 'Standard Accounts' as 'Key Accounts' | 'Standard Accounts',
     category: 'Open' as 'Permanently Closed' | 'Renovating' | 'Open',
     brand_ids: [] as string[],
-    shop_type: ''
+    shop_type: '',
+    client_segmentation: '' as ClientSegmentation | ''
   });
   const [adding, setAdding] = useState(false);
   const [brands, setBrands] = useState<Array<{ id: string; name: string }>>([]);
@@ -663,6 +672,7 @@ export default function ClientsPage() {
         tax_status: client.tax_status,
         brand_ids: client.brand_ids || [],
         shop_type: client.shop_type || undefined,
+        client_segmentation: client.client_segmentation || null,
       }));
 
       setClients(formattedClients);
@@ -1152,9 +1162,15 @@ export default function ClientsPage() {
       const matchesCategory =
         categoryFilter === 'all' || clientCategory === categoryFilter;
 
-      return matchesSearch && matchesCity && matchesDate && matchesCategory;
+      const matchesSegmentation =
+        segmentationFilter === 'all' ||
+        (segmentationFilter === 'none'
+          ? !client.client_segmentation
+          : client.client_segmentation === segmentationFilter);
+
+      return matchesSearch && matchesCity && matchesDate && matchesCategory && matchesSegmentation;
     });
-  }, [clients, searchQuery, cityFilter, clientCreatedDateRange, categoryFilter]);
+  }, [clients, searchQuery, cityFilter, clientCreatedDateRange, categoryFilter, segmentationFilter]);
 
   const clientSortContext = useMemo(
     (): ClientListSortContext => ({
@@ -1205,7 +1221,7 @@ export default function ClientsPage() {
   // Reset to first page when filters, page size, or sort change
   useEffect(() => {
     setPage(0);
-  }, [searchQuery, cityFilter, dateRangeFilter, categoryFilter, pageSize, clientSortState]);
+  }, [searchQuery, cityFilter, dateRangeFilter, categoryFilter, segmentationFilter, pageSize, clientSortState]);
 
   const getApprovalStatusBadge = (status: Client['approval_status']) => {
     switch (status) {
@@ -1237,7 +1253,8 @@ export default function ClientsPage() {
       category: client.category || 'Open',
       has_forge: client.has_forge || false,
       brand_ids: client.brand_ids || [],
-      shop_type: client.shop_type || ''
+      shop_type: client.shop_type || '',
+      client_segmentation: client.client_segmentation || ''
     });
     setEditCorPhoto(null); // Reset COR photo state
     setEditClientPhoto(null); // Reset client photo state
@@ -1433,6 +1450,7 @@ export default function ClientsPage() {
         has_forge: editForm.has_forge,
         brand_ids: editForm.brand_ids.length > 0 ? editForm.brand_ids : null,
         shop_type: finalShopType || null,
+        client_segmentation: editForm.client_segmentation || null,
         updated_at: new Date().toISOString()
       };
 
@@ -2122,6 +2140,7 @@ export default function ClientsPage() {
           has_forge: addForm.has_forge,
           brand_ids: addForm.brand_ids.length > 0 ? addForm.brand_ids : null,
           shop_type: finalShopType || null,
+          client_segmentation: addForm.client_segmentation || null,
           photo_url: photoUrl,
           photo_timestamp: photoUrl ? new Date().toISOString() : null,
           cor_url: corUrl,
@@ -2827,7 +2846,8 @@ export default function ClientsPage() {
       tin: '',
       account_type: 'Standard Accounts' as 'Key Accounts' | 'Standard Accounts',
       category: 'Open' as 'Permanently Closed' | 'Renovating' | 'Open',
-      brand_ids: []
+      brand_ids: [],
+      client_segmentation: ''
     });
     setNewClientPhoto(null);
     setNewCorPhoto(null);
@@ -2840,6 +2860,7 @@ export default function ClientsPage() {
   const hasActiveClientFilters =
     dateRangeFilter.preset !== 'all' ||
     categoryFilter !== 'all' ||
+    segmentationFilter !== 'all' ||
     searchQuery.trim().length > 0 ||
     (cityFilter && cityFilter !== 'all');
 
@@ -3658,6 +3679,30 @@ export default function ClientsPage() {
               )}
             </div>
 
+            {/* Client Segmentation */}
+            <div className="space-y-2">
+              <Label>
+                Client Segmentation <span className="text-muted-foreground font-normal">(Optional)</span>
+              </Label>
+              <Select
+                value={addForm.client_segmentation}
+                onValueChange={(value: ClientSegmentation) =>
+                  setAddForm({ ...addForm, client_segmentation: value })
+                }
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Select client segmentation" />
+                </SelectTrigger>
+                <SelectContent>
+                  {CLIENT_SEGMENTATION_OPTIONS.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
             {/* Brands Selection */}
             <div className="space-y-2">
               <Label className="text-sm font-semibold">Products / Brands Client is Holding</Label>
@@ -3796,10 +3841,24 @@ export default function ClientsPage() {
                       <SelectItem value="Permanently Closed">Permanently Closed</SelectItem>
                     </SelectContent>
                   </Select>
+                  <Select value={segmentationFilter} onValueChange={setSegmentationFilter}>
+                    <SelectTrigger className="w-[220px]">
+                      <SelectValue placeholder="All segmentations" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All Segmentations</SelectItem>
+                      {CLIENT_SEGMENTATION_OPTIONS.map((option) => (
+                        <SelectItem key={option.value} value={option.value}>
+                          {option.label}
+                        </SelectItem>
+                      ))}
+                      <SelectItem value="none">Not set</SelectItem>
+                    </SelectContent>
+                  </Select>
                 </div>
               </div>
             </div>
-            {(searchQuery || (cityFilter && cityFilter !== 'all') || dateRangeFilter.preset !== 'all' || categoryFilter !== 'all') && (
+            {(searchQuery || (cityFilter && cityFilter !== 'all') || dateRangeFilter.preset !== 'all' || categoryFilter !== 'all' || segmentationFilter !== 'all') && (
               <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
                 <span>Showing {filteredClients.length} of {totalClientCount.toLocaleString()} clients</span>
                 {dateRangeFilter.preset !== 'all' && (
@@ -3815,6 +3874,11 @@ export default function ClientsPage() {
                 {categoryFilter !== 'all' && (
                   <Badge variant="secondary" className="text-xs">
                     Category: {categoryFilter}
+                  </Badge>
+                )}
+                {segmentationFilter !== 'all' && (
+                  <Badge variant="secondary" className="text-xs">
+                    Segmentation: {getClientSegmentationLabel(segmentationFilter === 'none' ? null : segmentationFilter)}
                   </Badge>
                 )}
                 {searchQuery && (
@@ -3851,6 +3915,11 @@ export default function ClientsPage() {
                       )}
                       <div className="min-w-0 flex-1">
                         <div className="font-semibold text-base truncate">{client.name}</div>
+                        {client.client_segmentation && (
+                          <div className="text-xs text-muted-foreground truncate">
+                            {getClientSegmentationLabel(client.client_segmentation)}
+                          </div>
+                        )}
                         {client.company && (
                           <div className="text-xs text-muted-foreground truncate flex items-center gap-1">
                             <Building className="w-3 h-3" />
@@ -4120,7 +4189,14 @@ export default function ClientsPage() {
                         </div>
                       )}
                     </TableCell>
-                    <TableCell className="font-medium text-center">{client.name}</TableCell>
+                    <TableCell className="text-center">
+                      <div className="font-medium">{client.name}</div>
+                      {client.client_segmentation && (
+                        <div className="text-xs text-muted-foreground whitespace-nowrap">
+                          {getClientSegmentationLabel(client.client_segmentation)}
+                        </div>
+                      )}
+                    </TableCell>
                     <TableCell className="text-center">{client.company}</TableCell>
                     <TableCell className="text-center">{client.email}</TableCell>
                     <TableCell className="text-center">{client.phone}</TableCell>
@@ -4806,6 +4882,28 @@ export default function ClientsPage() {
                     <div className="space-y-2">
                       <Label>Has Forge?</Label>
                     </div>
+                  </div>
+                  <div className="space-y-2">
+                    <Label>
+                      Client Segmentation <span className="text-muted-foreground font-normal">(Optional)</span>
+                    </Label>
+                    <Select
+                      value={editForm.client_segmentation}
+                      onValueChange={(value: ClientSegmentation) =>
+                        setEditForm({ ...editForm, client_segmentation: value })
+                      }
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Select client segmentation" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {CLIENT_SEGMENTATION_OPTIONS.map((option) => (
+                          <SelectItem key={option.value} value={option.value}>
+                            {option.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
                 </div>
 

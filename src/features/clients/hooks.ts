@@ -3,6 +3,7 @@ import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/features/auth';
 import { useEffect } from 'react';
 import { subscribeToTable, unsubscribe } from '@/lib/realtime.helpers';
+import type { ClientSegmentation } from './constants/clientSegmentation';
 
 export interface Client {
     id: string;
@@ -41,6 +42,7 @@ export interface Client {
     taxStatus?: 'Tax on Sales' | 'Tax Exempt';
     brandIds?: string[];
     shopType?: string;
+    clientSegmentation?: ClientSegmentation;
 }
 
 const getSignedPhotoUrl = async (photoUrl: string | null | undefined): Promise<string | null> => {
@@ -148,7 +150,7 @@ export function useMyClients() {
             
             const { data, error } = await supabase
                 .from('clients')
-                .select('id, name, email, phone, company, city, account_type, category, address, total_orders, last_order_date, photo_url, photo_timestamp, created_at, location_latitude, location_longitude, location_accuracy, location_captured_at, inside_store_photo_url, approval_status, approval_requested_at, approved_at, approval_notes, approved_by, status, cor_url, tin, contact_person, tax_status, brand_ids, shop_type, visit_logs(count)')
+                .select('id, name, email, phone, company, city, account_type, category, address, total_orders, last_order_date, photo_url, photo_timestamp, created_at, location_latitude, location_longitude, location_accuracy, location_captured_at, inside_store_photo_url, approval_status, approval_requested_at, approved_at, approval_notes, approved_by, status, cor_url, tin, contact_person, tax_status, brand_ids, shop_type, client_segmentation, visit_logs(count)')
                 .eq('agent_id', user.id)
                 .eq('status', 'active')
                 .eq('company_id', user.company_id) // Ensure company_id matches for RLS policies
@@ -230,7 +232,8 @@ export function useMyClients() {
                         approvedBy: c.approved_by || null,
                         status: c.status || undefined,
                         brandIds: c.brand_ids || [],
-                        shopType: c.shop_type || undefined
+                        shopType: c.shop_type || undefined,
+                        clientSegmentation: c.client_segmentation || undefined
                     };
                 })
             );
